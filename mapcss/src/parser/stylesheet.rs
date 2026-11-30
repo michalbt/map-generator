@@ -1,59 +1,47 @@
-use cssparser::{Delimiter, Parser};
+use nom::{Parser, character::complete::char, multi::separated_list0, sequence::delimited};
 
 use crate::{
-    error::{MapCssErrorKind, MapCssParseError},
-    parser::parse::{Parse, ParseContext},
+    error::MapCssErrorKind,
+    parser::{
+        parse::{Parse, WithError},
+        whitespace::whitespace0,
+    },
     types::{
         declaration::Declaration,
-        selector::SelectorAlternatives,
+        selector::{RawRelationRole, RawTagKey, SelectorAlternatives},
         stylesheet::{Rule, Stylesheet},
     },
 };
 
-fn parse_declaration_block_content<'i>(
-    input: &mut Parser<'i, '_>,
-    ctx: &mut ParseContext,
-) -> Result<Vec<Declaration>, MapCssParseError<'i>> {
-    let mut declarations = vec![];
-    while !input.is_exhausted() {
-        let declaration = Declaration::parse(input, ctx)?;
-        declarations.push(declaration);
-    }
-    Ok(declarations)
-}
-
-impl Parse for Rule {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        let selector = input.parse_until_before(
-            Delimiter::CurlyBracketBlock,
-            ctx.parse::<SelectorAlternatives>(),
-        )?;
-        input
-            .try_parse(|inp| inp.expect_curly_bracket_block())
-            .map_err(|_| input.new_custom_error(MapCssErrorKind::DeclarationBlockExpected))?;
-        let declarations =
-            input.parse_nested_block(|inp| parse_declaration_block_content(inp, ctx))?;
-        Ok(Self {
-            selector,
-            declarations,
-        })
+impl Parse for Rule<RawTagKey, RawRelationRole> {
+    fn parse<'a>() -> impl super::MapCssParser<'a, Self> {
+        (
+            SelectorAlternatives::parse(),
+            delimited(
+                (
+                    whitespace0,
+                    char('{').with_error(MapCssErrorKind::DeclarationBlockExpected),
+                    whitespace0,
+                ),
+                separated_list0(whitespace0, Declaration::parse()),
+                (whitespace0, char('}')),
+            ),
+        )
+            .map(|(selector, declarations)| Self {
+                selector,
+                declarations,
+            })
     }
 }
 
-impl Parse for Stylesheet {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        let mut rules = vec![];
-        while !input.is_exhausted() {
-            let rule = Rule::parse(input, ctx)?;
-            rules.push(rule);
-        }
-        Ok(Self { rules })
+impl Parse for Stylesheet<RawTagKey, RawRelationRole> {
+    fn parse<'a>() -> impl super::MapCssParser<'a, Self> {
+        delimited(
+            whitespace0,
+            separated_list0(whitespace0, Rule::parse()),
+            whitespace0,
+        )
+        .map(|rules| Self { rules })
     }
 }
 /*

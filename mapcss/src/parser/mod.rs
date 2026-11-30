@@ -1,8 +1,11 @@
 mod declaration;
 mod parse;
+mod primitive;
 mod selector;
 mod stylesheet;
 #[cfg(test)]
 mod test_helpers;
+mod whitespace;
 
-pub(crate) use parse::{Parse, ParseContext};
+pub(crate) use declaration::typed_declaration;
+pub(crate) use parse::{MapCssParser, Parse};

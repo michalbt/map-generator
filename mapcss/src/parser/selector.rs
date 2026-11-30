@@ -1,157 +1,109 @@
-use cssparser::{ParseErrorKind, Parser, ascii_case_insensitive_map};
-use map_data::{RelationRoleKey, TagKey};
+use nom::{
+    Parser,
+    branch::alt,
+    bytes::complete::{tag, tag_no_case},
+    character::complete::char,
+    combinator::{success, value},
+    multi::{many0, separated_list1},
+    sequence::{delimited, preceded},
+};
 
 use crate::{
-    error::{MapCssErrorKind, MapCssParseError},
-    parser::parse::{Parse, ParseContext},
+    error::{MapCssError, MapCssErrorKind},
+    parser::{
+        parse::{Input, Parse, WithError},
+        primitive::{float, integer, regex, string_or_ident},
+        whitespace::{whitespace0, whitespace1},
+    },
     types::selector::{
-        BasicSelector, ObjectType, Regex, RoleTest, SelectorAlternatives, SelectorChain,
-        TagNumericValue, TagStringValue, TagTest, TagValue,
+        BasicSelector, ObjectType, RawRelationRole, RawTagKey, Regex, RoleTest,
+        SelectorAlternatives, SelectorChain, TagNumericValue, TagStringValue, TagTest,
+        TagTestOperation, TagValue,
     },
 };
 
+use super::parse::MapCssParser;
+
 const ROLE_PSEUDO_TAG: &str = "role";
 
-fn parse_non_special_object_type(input: &mut Parser) -> Result<ObjectType, ()> {
-    if let Ok(identifier) = input.expect_ident() {
-        ascii_case_insensitive_map! {
-            ObjectTypeMap -> ObjectType = {
-                "node" => ObjectType::Node,
-                "way" => ObjectType::Way,
-                "relation" => ObjectType::Relation,
-                "area" => ObjectType::Area,
-                "line" => ObjectType::Line,
-                "canvas" => ObjectType::Canvas,
-            }
-        }
-        if let Some(object_type) = ObjectTypeMap::get(identifier) {
-            Ok(*object_type)
-        } else {
-            Err(())
-        }
-    } else {
-        Err(())
-    }
-}
-
 impl Parse for ObjectType {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        _ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        if let Ok(object_type) = input.try_parse(parse_non_special_object_type) {
-            Ok(object_type)
-        } else if let Ok(()) = input.try_parse(|inp| inp.expect_delim('*')) {
-            Ok(ObjectType::Any)
-        } else {
-            Err(input.new_custom_error(MapCssErrorKind::ObjectTypeExpected))
-        }
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        alt((
+            value(ObjectType::Node, tag_no_case("node")),
+            value(ObjectType::Way, tag_no_case("way")),
+            value(ObjectType::Relation, tag_no_case("relation")),
+            value(ObjectType::Area, tag_no_case("area")),
+            value(ObjectType::Line, tag_no_case("line")),
+            value(ObjectType::Canvas, tag_no_case("canvas")),
+            value(ObjectType::Any, char('*')),
+        ))
+        .with_error(MapCssErrorKind::ObjectTypeExpected)
     }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 enum TagKeyOrPseudoTag {
-    TagKey(TagKey),
+    TagKey(RawTagKey),
     Role,
 }
 
 impl Parse for TagKeyOrPseudoTag {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        if let Ok(string) =
-            input.try_parse(|inp| inp.expect_ident_or_string().map(ToString::to_string))
-        {
-            if string == ROLE_PSEUDO_TAG {
-                Ok(TagKeyOrPseudoTag::Role)
-            } else {
-                let tag_key = ctx.tag_mapping.get_or_insert(&string);
-                Ok(TagKeyOrPseudoTag::TagKey(tag_key))
-            }
-        } else {
-            Err(input.new_custom_error(MapCssErrorKind::TagKeyExpected))
-        }
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        string_or_ident
+            .map(|s| {
+                if s == ROLE_PSEUDO_TAG {
+                    Self::Role
+                } else {
+                    Self::TagKey(RawTagKey(s))
+                }
+            })
+            .with_error(MapCssErrorKind::TagKeyExpected)
     }
 }
 
-impl Parse for TagKey {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        match input.try_parse(ctx.parse::<TagKeyOrPseudoTag>()) {
-            Ok(TagKeyOrPseudoTag::TagKey(tag_key)) => Ok(tag_key),
-            Ok(TagKeyOrPseudoTag::Role) => {
-                Err(input.new_custom_error(MapCssErrorKind::InvalidPseudoTagUsage))
-            }
-            Err(e) => Err(e),
-        }
+impl Parse for RawTagKey {
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        TagKeyOrPseudoTag::parse().map_res(|t| match t {
+            TagKeyOrPseudoTag::TagKey(tag_key) => Ok(tag_key),
+            TagKeyOrPseudoTag::Role => Err(MapCssErrorKind::InvalidPseudoTagUsage),
+        })
     }
 }
 
 impl Parse for TagNumericValue {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        _ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        if let Ok(integer) = input.try_parse(|inp| inp.expect_integer()) {
-            Ok(Self::Integer(integer))
-        } else if let Ok(float) = input.try_parse(|inp| inp.expect_number()) {
-            Ok(Self::Float(float))
-        } else {
-            Err(input.new_custom_error(MapCssErrorKind::TagNumericValueExpected))
-        }
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        alt((integer.map(Self::Integer), float.map(Self::Float)))
+            .with_error(MapCssErrorKind::TagNumericValueExpected)
     }
 }
 
 impl Parse for TagStringValue {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        _ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        if let Ok(string) = input.try_parse(|inp| {
-            inp.expect_ident_or_string()
-                .map(|s| TagStringValue(s.to_string()))
-        }) {
-            Ok(string)
-        } else {
-            Err(input.new_custom_error(MapCssErrorKind::TagStringValueExpected))
-        }
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        string_or_ident
+            .map(Self)
+            .with_error(MapCssErrorKind::TagStringValueExpected)
     }
 }
 
 impl Parse for TagValue {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        if let Ok(numeric) = input.try_parse(ctx.parse::<TagNumericValue>()) {
-            Ok(Self::Numeric(numeric))
-        } else if let Ok(string) = input.try_parse(ctx.parse::<TagStringValue>()) {
-            Ok(Self::String(string))
-        } else {
-            Err(input.new_custom_error(MapCssErrorKind::TagValueExpected))
-        }
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        alt((
+            TagNumericValue::parse().map(Self::Numeric),
+            TagStringValue::parse().map(Self::String),
+        ))
+        .with_error(MapCssErrorKind::TagValueExpected)
     }
 }
 
 impl Parse for Regex {
-    /// Only quoted regexes are supported
-    /// TODO: quote with slashes
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        _ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        if let Ok(string) = input.try_parse(|inp| inp.expect_string().map(ToString::to_string)) {
-            Regex::new(&string).map_err(|_| input.new_custom_error(MapCssErrorKind::InvalidRegex))
-        } else {
-            Err(input.new_custom_error(MapCssErrorKind::RegexExpected))
-        }
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        regex
+            .map_res(|s| Regex::new(&s))
+            .with_error(MapCssErrorKind::RegexExpected)
     }
 }
 
-fn parse_equal_operator(input: &mut Parser) -> Result<(), ()> {
+/*fn parse_equal_operator(input: &mut Parser) -> Result<(), ()> {
     input.expect_delim('=').map_err(|_| ())
 }
 
@@ -181,149 +133,156 @@ fn parse_greater_than_or_equal_operator(input: &mut Parser) -> Result<(), ()> {
 fn parse_matches_operator(input: &mut Parser) -> Result<(), ()> {
     input.expect_delim('=').map_err(|_| ())?;
     input.expect_delim('~').map_err(|_| ())
-}
+}*/
 
-impl Parse for RelationRoleKey {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        if let Ok(string) =
-            input.try_parse(|inp| inp.expect_ident_or_string().map(ToString::to_string))
-        {
-            let relation_role_key = ctx.relation_role_mapping.get_or_insert(&string);
-            Ok(relation_role_key)
-        } else {
-            Err(input.new_custom_error(MapCssErrorKind::RelationRoleExpected))
-        }
+impl Parse for RawRelationRole {
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        string_or_ident
+            .map(Self)
+            .with_error(MapCssErrorKind::RelationRoleExpected)
     }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 enum TagOrRoleTest {
-    TagTest(TagTest),
-    RoleTest(RoleTest),
+    TagTest(TagTest<RawTagKey>),
+    RoleTest(RoleTest<RawRelationRole>),
 }
 
-fn parse_test_content<'i>(
-    input: &mut Parser<'i, '_>,
-    ctx: &mut ParseContext,
-) -> Result<TagOrRoleTest, MapCssParseError<'i>> {
-    if let Ok(()) = input.try_parse(|inp| inp.expect_delim('!')) {
-        TagKeyOrPseudoTag::parse(input, ctx).map(|t| match t {
-            TagKeyOrPseudoTag::Role => TagOrRoleTest::RoleTest(RoleTest::NotSet),
-            TagKeyOrPseudoTag::TagKey(tag_key) => TagOrRoleTest::TagTest(TagTest::NotSet(tag_key)),
-        })
-    } else if let Ok(tag_key_or_pseudo_tag) =
-        input.try_parse(|inp| TagKeyOrPseudoTag::parse(inp, ctx))
-    {
-        // Order is important: operators must be before their prefixes ('=~' before '=' etc.)
-        match tag_key_or_pseudo_tag {
-            TagKeyOrPseudoTag::Role => (if let Ok(()) = input.try_parse(parse_not_equal_operator) {
-                RelationRoleKey::parse(input, ctx).map(RoleTest::NotEqual)
-            } else if let Ok(()) = input.try_parse(parse_equal_operator) {
-                RelationRoleKey::parse(input, ctx).map(RoleTest::Equal)
-            } else if let Ok(()) = input.try_parse(|inp| inp.expect_exhausted()) {
-                Ok(RoleTest::Set)
-            } else {
-                Err(input.new_custom_error(MapCssErrorKind::InvalidTokenInsideRoleTest))
-            })
-            .map(TagOrRoleTest::RoleTest),
-            TagKeyOrPseudoTag::TagKey(tag_key) => {
-                (if let Ok(()) = input.try_parse(parse_matches_operator) {
-                    Regex::parse(input, ctx).map(move |regex| TagTest::Matches(tag_key, regex))
-                } else if let Ok(()) = input.try_parse(parse_less_than_or_equal_operator) {
-                    TagNumericValue::parse(input, ctx)
-                        .map(move |value| TagTest::LessThanOrEqual(tag_key, value))
-                } else if let Ok(()) = input.try_parse(parse_greater_than_or_equal_operator) {
-                    TagNumericValue::parse(input, ctx)
-                        .map(move |value| TagTest::GreaterThanOrEqual(tag_key, value))
-                } else if let Ok(()) = input.try_parse(parse_not_equal_operator) {
-                    TagValue::parse(input, ctx).map(move |value| TagTest::NotEqual(tag_key, value))
-                } else if let Ok(()) = input.try_parse(parse_less_than_operator) {
-                    TagNumericValue::parse(input, ctx)
-                        .map(move |value| TagTest::LessThan(tag_key, value))
-                } else if let Ok(()) = input.try_parse(parse_greater_than_operator) {
-                    TagNumericValue::parse(input, ctx)
-                        .map(move |value| TagTest::GreaterThan(tag_key, value))
-                } else if let Ok(()) = input.try_parse(parse_equal_operator) {
-                    TagValue::parse(input, ctx).map(move |value| TagTest::Equal(tag_key, value))
-                } else if let Ok(()) = input.try_parse(|inp| inp.expect_exhausted()) {
-                    Ok(TagTest::Set(tag_key))
-                } else {
-                    Err(input.new_custom_error(MapCssErrorKind::InvalidTokenInsideTagTest))
+fn operator<'a>(symbols: &str) -> impl MapCssParser<'a, ()> {
+    value((), (whitespace0, tag(symbols), whitespace0))
+}
+
+fn equal_operator<'a>() -> impl MapCssParser<'a, ()> {
+    operator("=")
+}
+
+fn not_equal_operator<'a>() -> impl MapCssParser<'a, ()> {
+    operator("!=")
+}
+
+fn less_than_operator<'a>() -> impl MapCssParser<'a, ()> {
+    operator("<")
+}
+
+fn less_than_or_equal_operator<'a>() -> impl MapCssParser<'a, ()> {
+    operator("<=")
+}
+
+fn greater_than_operator<'a>() -> impl MapCssParser<'a, ()> {
+    operator(">")
+}
+
+fn greater_than_or_equal_operator<'a>() -> impl MapCssParser<'a, ()> {
+    operator(">=")
+}
+
+fn matches_operator<'a>() -> impl MapCssParser<'a, ()> {
+    operator("=~")
+}
+
+fn tests_starting_with_exclamation<'a>() -> impl MapCssParser<'a, TagOrRoleTest> {
+    TagKeyOrPseudoTag::parse().map(|t| match t {
+        TagKeyOrPseudoTag::Role => TagOrRoleTest::RoleTest(RoleTest::NotSet),
+        TagKeyOrPseudoTag::TagKey(tag_key) => TagOrRoleTest::TagTest(TagTest {
+            tag_key,
+            operation: TagTestOperation::NotSet,
+        }),
+    })
+}
+
+fn tests_starting_with_role_pseudo_tag<'a>() -> impl MapCssParser<'a, RoleTest<RawRelationRole>> {
+    alt((
+        preceded(not_equal_operator(), RawRelationRole::parse()).map(RoleTest::NotEqual),
+        preceded(equal_operator(), RawRelationRole::parse()).map(RoleTest::Equal),
+        success(RoleTest::Set),
+    ))
+    .with_error(MapCssErrorKind::InvalidTokenInsideRoleTest)
+}
+
+fn tests_starting_with_tag_key<'a>() -> impl MapCssParser<'a, TagTestOperation> {
+    alt((
+        preceded(matches_operator(), Regex::parse()).map(TagTestOperation::Matches),
+        preceded(less_than_or_equal_operator(), TagNumericValue::parse())
+            .map(TagTestOperation::LessThanOrEqual),
+        preceded(greater_than_or_equal_operator(), TagNumericValue::parse())
+            .map(TagTestOperation::GreaterThanOrEqual),
+        preceded(not_equal_operator(), TagValue::parse()).map(TagTestOperation::NotEqual),
+        preceded(less_than_operator(), TagNumericValue::parse()).map(TagTestOperation::LessThan),
+        preceded(greater_than_operator(), TagNumericValue::parse())
+            .map(TagTestOperation::GreaterThan),
+        preceded(equal_operator(), TagValue::parse()).map(TagTestOperation::Equal),
+        success::<Input, _, MapCssError<_>>(TagTestOperation::Set),
+    ))
+    .with_error(MapCssErrorKind::InvalidTokenInsideTagTest)
+}
+
+fn tests_starting_with_any_key<'a>() -> impl MapCssParser<'a, TagOrRoleTest> {
+    TagKeyOrPseudoTag::parse().flat_map(|t| {
+        move |input| match &t {
+            TagKeyOrPseudoTag::Role => tests_starting_with_role_pseudo_tag()
+                .map(TagOrRoleTest::RoleTest)
+                .parse(input),
+            TagKeyOrPseudoTag::TagKey(tag_key) => tests_starting_with_tag_key()
+                .map(|operation| {
+                    TagOrRoleTest::TagTest(TagTest {
+                        tag_key: tag_key.clone(),
+                        operation,
+                    })
                 })
-                .map(TagOrRoleTest::TagTest)
-            }
+                .parse(input),
         }
-    } else {
-        Err(input.new_custom_error(MapCssErrorKind::TagKeyOrExclamationExpected))
-    }
+    })
 }
 
 impl Parse for TagOrRoleTest {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        input
-            .try_parse(|inp| inp.expect_square_bracket_block())
-            .map_err(|_| input.new_custom_error(MapCssErrorKind::TestBlockExpected))?;
-        input.parse_nested_block(|inp| parse_test_content(inp, ctx))
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        delimited(
+            (char('['), whitespace0),
+            alt((
+                preceded(char('!'), tests_starting_with_exclamation()),
+                tests_starting_with_any_key(),
+            ))
+            .with_error(MapCssErrorKind::TagKeyOrExclamationExpected),
+            (whitespace0, char(']')),
+        )
+        .with_error(MapCssErrorKind::TestBlockExpected)
     }
 }
 
-impl Parse for BasicSelector {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        let object_type = ObjectType::parse(input, ctx)?;
-        let mut tag_tests = vec![];
-        let mut role_tests = vec![];
-        loop {
-            match TagOrRoleTest::parse(input, ctx) {
-                Ok(TagOrRoleTest::TagTest(tag_test)) => tag_tests.push(tag_test),
-                Ok(TagOrRoleTest::RoleTest(role_test)) => role_tests.push(role_test),
-                Err(e)
-                    if matches!(
-                        e.kind,
-                        ParseErrorKind::Custom(MapCssErrorKind::TestBlockExpected)
-                    ) =>
-                {
-                    // no more tests => stop parsing and return the results
-                    return Ok(BasicSelector::new(object_type, tag_tests, role_tests));
+impl Parse for BasicSelector<RawTagKey, RawRelationRole> {
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        (
+            ObjectType::parse(),
+            many0(preceded(whitespace0, TagOrRoleTest::parse())),
+        )
+            .map(|(object_type, tests)| {
+                let mut tag_tests = vec![];
+                let mut role_tests = vec![];
+                for test in tests {
+                    match test {
+                        TagOrRoleTest::TagTest(tag_test) => tag_tests.push(tag_test),
+                        TagOrRoleTest::RoleTest(role_test) => role_tests.push(role_test),
+                    }
                 }
-                Err(e) => return Err(e),
-            }
-        }
+                BasicSelector::new(object_type, tag_tests, role_tests)
+            })
     }
 }
 
-impl Parse for SelectorChain {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        let mut chain = vec![];
-        let first_selector = BasicSelector::parse(input, ctx)?;
-        chain.push(first_selector);
-        while !input.is_exhausted() {
-            let selector = BasicSelector::parse(input, ctx)?;
-            chain.push(selector);
-        }
-        Ok(SelectorChain::new(chain))
+impl Parse for SelectorChain<RawTagKey, RawRelationRole> {
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        separated_list1(whitespace1, BasicSelector::parse()).map(SelectorChain::new)
     }
 }
 
-impl Parse for SelectorAlternatives {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        input
-            .parse_comma_separated(ctx.parse::<SelectorChain>())
-            .map(SelectorAlternatives::new)
+impl Parse for SelectorAlternatives<RawTagKey, RawRelationRole> {
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        separated_list1(
+            delimited(whitespace0, char(','), whitespace0),
+            SelectorChain::parse(),
+        )
+        .map(SelectorAlternatives::new)
     }
 }
 /*

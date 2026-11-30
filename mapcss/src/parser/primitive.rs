@@ -1,0 +1,80 @@
+use std::str::FromStr;
+
+use nom::{
+    Parser,
+    branch::alt,
+    bytes::complete::{is_not, tag},
+    character::complete::{alpha1, alphanumeric1, char, digit1, none_of},
+    combinator::{peek, recognize, value},
+    multi::{many0, many0_count},
+    number::complete::float as nom_float,
+    sequence::delimited,
+};
+
+use crate::parser::parse::{Input, MapCssResult};
+
+fn double_quoted_string_component(input: Input<'_>) -> MapCssResult<'_, &str> {
+    alt((
+        is_not("\"\\"),
+        value("\"", tag("\\\"")),
+        value("\\", tag("\\\\")),
+    ))
+    .parse(input)
+}
+
+fn single_quoted_string_component(input: Input<'_>) -> MapCssResult<'_, &str> {
+    alt((
+        is_not("'\\"),
+        value("'", tag("\\'")),
+        value("\\", tag("\\\\")),
+    ))
+    .parse(input)
+}
+
+pub(crate) fn string(input: Input) -> MapCssResult<String> {
+    alt((
+        delimited(char('"'), many0(double_quoted_string_component), char('"')),
+        delimited(
+            char('\''),
+            many0(single_quoted_string_component),
+            char('\''),
+        ),
+    ))
+    .map(|v| v.join(""))
+    .parse(input)
+}
+
+pub(crate) fn ident(input: Input<'_>) -> MapCssResult<'_, &str> {
+    recognize((
+        alt((alpha1, tag("_"))),
+        many0_count(alt((alphanumeric1, tag("_")))),
+    ))
+    .parse(input)
+}
+
+pub(crate) fn string_or_ident(input: Input) -> MapCssResult<String> {
+    alt((string, ident.map(ToOwned::to_owned))).parse(input)
+}
+
+fn regex_component(input: Input<'_>) -> MapCssResult<'_, &str> {
+    alt((
+        is_not("/\\"),          // anything other than \ or / translates to itself
+        value("/", tag("\\/")), // \/ translates to /
+        value("\\", (tag("\\"), peek(none_of("/")))), // \ followed by anything other than / translates to itself
+    ))
+    .parse(input)
+}
+
+pub(crate) fn regex(input: Input) -> MapCssResult<String> {
+    delimited(char('/'), many0(regex_component), char('/'))
+        .map(|v| v.join(""))
+        .parse(input)
+}
+
+pub(crate) fn integer(input: Input) -> MapCssResult<i32> {
+    digit1.map_res(i32::from_str).parse(input)
+}
+
+pub(crate) fn float(input: Input) -> MapCssResult<f32> {
+    nom_float.parse(input)
+}

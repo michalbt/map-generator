@@ -1,63 +1,55 @@
 use cssparser::color::{OPAQUE, clamp_unit_f32, parse_hash_color, parse_named_color};
-use cssparser::{Parser, Token, ascii_case_insensitive_map};
+use nom::Parser;
+use nom::branch::alt;
+use nom::bytes::complete::tag_no_case;
+use nom::character::complete::char;
+use nom::combinator::{fail, value};
+use nom::multi::separated_list1;
+use nom::sequence::{delimited, terminated};
 
-use crate::error::{MapCssErrorKind, MapCssParseError};
-use crate::parser::ParseContext;
-use crate::parser::parse::Parse;
+use crate::error::MapCssErrorKind::{self, IntegerExpected};
+use crate::parser::parse::{Parse, WithError};
+use crate::parser::primitive::{float, integer, string};
+use crate::parser::whitespace::whitespace0;
 use crate::types::declaration::{
     AbsoluteFloatOrRelativePercentage, Color, Declaration, Float, FontStyle, FontVariant,
     FontWeight, Integer, IntegerList, Percentage, TextDecoration, TextPosition, TextTransform, Url,
 };
+use crate::types::selector::RawTagKey;
+
+use super::parse::MapCssParser;
 
 impl Parse for Integer {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        _ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        input
-            .try_parse(|inp| inp.expect_integer())
-            .map_err(|_| input.new_custom_error(MapCssErrorKind::IntegerExpected))
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        integer.with_error(MapCssErrorKind::IntegerExpected)
     }
 }
 
 impl Parse for Float {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        _ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        input
-            .try_parse(|inp| inp.expect_number())
-            .map_err(|_| input.new_custom_error(MapCssErrorKind::FloatExpected))
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        float.with_error(MapCssErrorKind::FloatExpected)
     }
 }
 
 impl Parse for Percentage {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        _ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        input
-            .try_parse(|inp| inp.expect_percentage())
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        terminated(float, char('%'))
             .map(Percentage)
-            .map_err(|_| input.new_custom_error(MapCssErrorKind::PercentageExpected))
+            .with_error(MapCssErrorKind::PercentageExpected)
     }
 }
 
 impl Parse for AbsoluteFloatOrRelativePercentage {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        if let Ok(percentage) = input.try_parse(ctx.parse::<Percentage>()) {
-            Ok(Self::RelativePercentage(percentage))
-        } else if let Ok(float) = input.try_parse(ctx.parse::<Float>()) {
-            Ok(Self::AbsoluteFloat(float))
-        } else {
-            Err(input.new_custom_error(MapCssErrorKind::FloatOrPercentageExpected))
-        }
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        alt((
+            Percentage::parse().map(Self::RelativePercentage),
+            Float::parse().map(Self::AbsoluteFloat),
+            fail().with_error(MapCssErrorKind::FloatOrPercentageExpected),
+        ))
     }
 }
 
+/*
 fn parse_hash_token(input: &mut Parser) -> Result<String, ()> {
     match input.next().map_err(|_| ())? {
         Token::IDHash(s) | Token::Hash(s) => Ok(s.to_string()),
@@ -112,9 +104,13 @@ fn parse_rgba_function_content<'i>(
     let a = parse_alpha(input)?;
     Ok(Color { r, g, b, a })
 }
+*/
 
 impl Parse for Color {
-    fn parse<'i>(
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        todo!() as fn(_) -> _
+    }
+    /*fn parse<'i>(
         input: &mut Parser<'i, '_>,
         _ctx: &mut ParseContext,
     ) -> Result<Self, MapCssParseError<'i>> {
@@ -141,187 +137,123 @@ impl Parse for Color {
         } else {
             Err(input.new_custom_error(MapCssErrorKind::ColorExpected))
         }
-    }
+    }*/
 }
 
 impl Parse for Url {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        _ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        input
-            .try_parse(|inp| inp.expect_url())
-            .map(|s| Url(s.to_string()))
-            .map_err(|_| input.new_custom_error(MapCssErrorKind::UrlExpected))
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        delimited(
+            (tag_no_case("url"), whitespace0, char('('), whitespace0),
+            string,
+            (whitespace0, char(')')),
+        )
+        .map(Url)
+        .with_error(MapCssErrorKind::UrlExpected)
     }
 }
 
 /// Expects the list to have at least 2 elements.
 impl Parse for IntegerList {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        _ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        let first = input.try_parse(|inp| inp.expect_integer()).map_err(|_| {
-            input.new_custom_error(MapCssErrorKind::CommaSeparatedIntegerListExpected)
-        })?;
-        input.try_parse(parse_comma).map_err(|_| {
-            input.new_custom_error(MapCssErrorKind::CommaSeparatedIntegerListTooShort)
-        })?;
-        let second = input
-            .try_parse(|inp| inp.expect_integer())
-            .map_err(|_| input.new_custom_error(MapCssErrorKind::IntegerExpected))?;
-        let mut list = vec![first, second];
-
-        while let Ok(()) = parse_comma(input) {
-            let integer = input
-                .try_parse(|inp| inp.expect_integer())
-                .map_err(|_| input.new_custom_error(MapCssErrorKind::IntegerExpected))?;
-            list.push(integer);
-        }
-        Ok(list)
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        separated_list1(
+            (whitespace0, char(','), whitespace0),
+            integer.with_error(IntegerExpected),
+        )
+        .map_res(|l| {
+            if l.len() < 2 {
+                Err(MapCssErrorKind::CommaSeparatedIntegerListTooShort)
+            } else {
+                Ok(l)
+            }
+        })
+        .with_error(MapCssErrorKind::CommaSeparatedIntegerListExpected)
     }
 }
 
 impl Parse for FontWeight {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        _ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        let identifier = input
-            .try_parse(|inp| inp.expect_ident().map(ToString::to_string))
-            .map_err(|_| input.new_custom_error(MapCssErrorKind::FontWeightExpected))?;
-        ascii_case_insensitive_map! {
-            FontWeightMap -> FontWeight = {
-                "normal" => FontWeight::Normal,
-                "bold" => FontWeight::Bold,
-            }
-        }
-        FontWeightMap::get(&identifier)
-            .copied()
-            .ok_or(input.new_custom_error(MapCssErrorKind::InvalidFontWeight))
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        alt((
+            value(Self::Normal, tag_no_case("normal")),
+            value(Self::Bold, tag_no_case("bold")),
+        ))
+        .with_error(MapCssErrorKind::FontWeightExpected)
     }
 }
 
 impl Parse for FontStyle {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        _ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        let identifier = input
-            .try_parse(|inp| inp.expect_ident().map(ToString::to_string))
-            .map_err(|_| input.new_custom_error(MapCssErrorKind::FontStyleExpected))?;
-        ascii_case_insensitive_map! {
-            FontStyleMap -> FontStyle = {
-                "normal" => FontStyle::Normal,
-                "italic" => FontStyle::Italic,
-            }
-        }
-        FontStyleMap::get(&identifier)
-            .copied()
-            .ok_or(input.new_custom_error(MapCssErrorKind::InvalidFontStyle))
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        alt((
+            value(Self::Normal, tag_no_case("normal")),
+            value(Self::Italic, tag_no_case("italic")),
+        ))
+        .with_error(MapCssErrorKind::FontStyleExpected)
     }
 }
 
 impl Parse for FontVariant {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        _ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        let identifier = input
-            .try_parse(|inp| inp.expect_ident().map(ToString::to_string))
-            .map_err(|_| input.new_custom_error(MapCssErrorKind::FontVariantExpected))?;
-        ascii_case_insensitive_map! {
-            FontVariantMap -> FontVariant = {
-                "normal" => FontVariant::Normal,
-                "small-caps" => FontVariant::SmallCaps,
-            }
-        }
-        FontVariantMap::get(&identifier)
-            .copied()
-            .ok_or(input.new_custom_error(MapCssErrorKind::InvalidFontVariant))
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        alt((
+            value(Self::Normal, tag_no_case("normal")),
+            value(Self::SmallCaps, tag_no_case("small-caps")),
+        ))
+        .with_error(MapCssErrorKind::FontVariantExpected)
     }
 }
 
 impl Parse for TextDecoration {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        _ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        let identifier = input
-            .try_parse(|inp| inp.expect_ident().map(ToString::to_string))
-            .map_err(|_| input.new_custom_error(MapCssErrorKind::TextDecorationExpected))?;
-        ascii_case_insensitive_map! {
-            TextDecorationMap -> TextDecoration = {
-                "none" => TextDecoration::None,
-                "underline" => TextDecoration::Underline,
-            }
-        }
-        TextDecorationMap::get(&identifier)
-            .copied()
-            .ok_or(input.new_custom_error(MapCssErrorKind::InvalidTextDecoration))
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        alt((
+            value(Self::None, tag_no_case("none")),
+            value(Self::Underline, tag_no_case("underline")),
+        ))
+        .with_error(MapCssErrorKind::TextDecorationExpected)
     }
 }
 
 impl Parse for TextTransform {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        _ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        let identifier = input
-            .try_parse(|inp| inp.expect_ident().map(ToString::to_string))
-            .map_err(|_| input.new_custom_error(MapCssErrorKind::TextTransformExpected))?;
-        ascii_case_insensitive_map! {
-            TextTransformMap -> TextTransform = {
-                "none" => TextTransform::None,
-                "uppercase" => TextTransform::Uppercase,
-                "lowercase" => TextTransform::Lowercase,
-                "capitalize" => TextTransform::Capitalize,
-            }
-        }
-        TextTransformMap::get(&identifier)
-            .copied()
-            .ok_or(input.new_custom_error(MapCssErrorKind::InvalidTextTransform))
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        alt((
+            value(Self::None, tag_no_case("none")),
+            value(Self::Uppercase, tag_no_case("uppercase")),
+            value(Self::Lowercase, tag_no_case("lowercase")),
+            value(Self::Capitalize, tag_no_case("capitalize")),
+        ))
+        .with_error(MapCssErrorKind::TextTransformExpected)
     }
 }
 
 impl Parse for TextPosition {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        _ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        let identifier = input
-            .try_parse(|inp| inp.expect_ident().map(ToString::to_string))
-            .map_err(|_| input.new_custom_error(MapCssErrorKind::TextPositionExpected))?;
-        ascii_case_insensitive_map! {
-            TextPositionMap -> TextPosition = {
-                "line" => TextPosition::Line,
-                "center" => TextPosition::Center,
-            }
-        }
-        TextPositionMap::get(&identifier)
-            .copied()
-            .ok_or(input.new_custom_error(MapCssErrorKind::InvalidTextPosition))
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        alt((
+            value(Self::Line, tag_no_case("line")),
+            value(Self::Center, tag_no_case("center")),
+        ))
+        .with_error(MapCssErrorKind::TextPositionExpected)
     }
 }
 
-impl Parse for Declaration {
-    fn parse<'i>(
-        input: &mut Parser<'i, '_>,
-        ctx: &mut ParseContext,
-    ) -> Result<Self, MapCssParseError<'i>> {
-        let property_name = input
-            .try_parse(|inp| inp.expect_ident().map(ToString::to_string))
-            .map_err(|_| input.new_custom_error(MapCssErrorKind::PropertyNameExpected))?;
-        input
-            .try_parse(|inp| inp.expect_colon())
-            .map_err(|_| input.new_custom_error(MapCssErrorKind::ColonExpected))?;
-        let property_value_parser = Declaration::get_value_parser(&property_name)
-            .ok_or(input.new_custom_error(MapCssErrorKind::UnsupportedPropertyName))?;
-        let declaration = property_value_parser(input, ctx)?;
-        input
-            .try_parse(|inp| inp.expect_semicolon())
-            .map_err(|_| input.new_custom_error(MapCssErrorKind::SemicolonExpected))?;
-        Ok(declaration)
+pub(crate) fn typed_declaration<'a, TValue: Parse, TTagKey: Parse>(
+    property_name: &'static str,
+    mapping: impl FnMut(TValue) -> Declaration<TTagKey>,
+) -> impl MapCssParser<'a, Declaration<TTagKey>> {
+    delimited(
+        (
+            tag_no_case(property_name).with_error(MapCssErrorKind::PropertyNameExpected),
+            whitespace0,
+            char(':').with_error(MapCssErrorKind::ColonExpected),
+            whitespace0,
+        ),
+        TValue::parse(),
+        (
+            whitespace0,
+            char(';').with_error(MapCssErrorKind::SemicolonExpected),
+        ),
+    )
+    .map(mapping)
+}
+
+impl Parse for Declaration<RawTagKey> {
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
+        Self::get_inner_parser().with_error(MapCssErrorKind::UnsupportedPropertyName)
     }
 }

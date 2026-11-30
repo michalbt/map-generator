@@ -3,15 +3,17 @@ use std::{collections::HashMap, str::FromStr};
 use map_data::{ObjectKey, RelationRoleKey, Storage, TagKey};
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct SelectorAlternatives {
-    alternatives: Vec<SelectorChain>,
+pub(crate) struct SelectorAlternatives<TTagKey, TRelationRole> {
+    alternatives: Vec<SelectorChain<TTagKey, TRelationRole>>,
 }
 
-impl SelectorAlternatives {
-    pub fn new(alternatives: Vec<SelectorChain>) -> Self {
+impl<TTagKey, TRelationRole> SelectorAlternatives<TTagKey, TRelationRole> {
+    pub fn new(alternatives: Vec<SelectorChain<TTagKey, TRelationRole>>) -> Self {
         Self { alternatives }
     }
+}
 
+impl SelectorAlternatives<TagKey, RelationRoleKey> {
     fn matches(&self, key: ObjectKey, storage: &Storage) -> bool {
         self.alternatives
             .iter()
@@ -20,17 +22,19 @@ impl SelectorAlternatives {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct SelectorChain {
-    chain: Vec<BasicSelector>,
+pub(crate) struct SelectorChain<TTagKey, TRelationRole> {
+    chain: Vec<BasicSelector<TTagKey, TRelationRole>>,
 }
 
-impl SelectorChain {
-    pub fn new(chain: Vec<BasicSelector>) -> Self {
+impl<TTagKey, TRelationRole> SelectorChain<TTagKey, TRelationRole> {
+    pub fn new(chain: Vec<BasicSelector<TTagKey, TRelationRole>>) -> Self {
         Self { chain }
     }
+}
 
+impl SelectorChain<TagKey, RelationRoleKey> {
     fn relation_role_matches(
-        role_tests: &[RoleTest],
+        role_tests: &[RoleTest<RelationRoleKey>],
         parent_key: ObjectKey,
         child_key: ObjectKey,
         storage: &Storage,
@@ -52,9 +56,9 @@ impl SelectorChain {
     }
 
     fn selector_subchain_matches(
-        selector: &BasicSelector,
-        parent_subchain: &[BasicSelector],
-        child_role_tests: Option<(ObjectKey, &[RoleTest])>,
+        selector: &BasicSelector<TagKey, RelationRoleKey>,
+        parent_subchain: &[BasicSelector<TagKey, RelationRoleKey>],
+        child_role_tests: Option<(ObjectKey, &[RoleTest<RelationRoleKey>])>,
         key: ObjectKey,
         storage: &Storage,
     ) -> bool {
@@ -100,21 +104,27 @@ impl SelectorChain {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct BasicSelector {
+pub(crate) struct BasicSelector<TTagKey, TRelationRole> {
     object_type: ObjectType,
-    tests: Vec<TagTest>,
-    role_tests: Vec<RoleTest>,
+    tests: Vec<TagTest<TTagKey>>,
+    role_tests: Vec<RoleTest<TRelationRole>>,
 }
 
-impl BasicSelector {
-    pub fn new(object_type: ObjectType, tests: Vec<TagTest>, role_tests: Vec<RoleTest>) -> Self {
+impl<TTagKey, TRelationRole> BasicSelector<TTagKey, TRelationRole> {
+    pub fn new(
+        object_type: ObjectType,
+        tests: Vec<TagTest<TTagKey>>,
+        role_tests: Vec<RoleTest<TRelationRole>>,
+    ) -> Self {
         Self {
             object_type,
             tests,
             role_tests,
         }
     }
+}
 
+impl BasicSelector<TagKey, RelationRoleKey> {
     fn matches(&self, key: ObjectKey, storage: &Storage) -> bool {
         self.object_type.matches(key, storage) && {
             let object_tags = storage[key].tags();
@@ -155,61 +165,70 @@ impl ObjectType {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum TagTest {
-    Set(TagKey),
-    NotSet(TagKey),
-    Equal(TagKey, TagValue),
-    NotEqual(TagKey, TagValue),
-    LessThan(TagKey, TagNumericValue),
-    LessThanOrEqual(TagKey, TagNumericValue),
-    GreaterThan(TagKey, TagNumericValue),
-    GreaterThanOrEqual(TagKey, TagNumericValue),
-    Matches(TagKey, Regex),
+pub(crate) struct TagTest<TTagKey> {
+    pub tag_key: TTagKey,
+    pub operation: TagTestOperation,
 }
 
-impl TagTest {
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum TagTestOperation {
+    Set,
+    NotSet,
+    Equal(TagValue),
+    NotEqual(TagValue),
+    LessThan(TagNumericValue),
+    LessThanOrEqual(TagNumericValue),
+    GreaterThan(TagNumericValue),
+    GreaterThanOrEqual(TagNumericValue),
+    Matches(Regex),
+}
+
+impl TagTest<TagKey> {
     fn matches(&self, object_tags: &HashMap<TagKey, String>) -> bool {
-        match self {
-            Self::Set(tag_key) => object_tags.contains_key(tag_key),
-            Self::NotSet(tag_key) => !object_tags.contains_key(tag_key),
-            Self::Equal(tag_key, tag_value) => object_tags
-                .get(tag_key)
+        match &self.operation {
+            TagTestOperation::Set => object_tags.contains_key(&self.tag_key),
+            TagTestOperation::NotSet => !object_tags.contains_key(&self.tag_key),
+            TagTestOperation::Equal(tag_value) => object_tags
+                .get(&self.tag_key)
                 .is_some_and(|val| *tag_value == **val),
-            Self::NotEqual(tag_key, tag_value) => object_tags
-                .get(tag_key)
+            TagTestOperation::NotEqual(tag_value) => object_tags
+                .get(&self.tag_key)
                 .is_some_and(|val| *tag_value != **val),
-            Self::LessThan(tag_key, tag_value) => object_tags
-                .get(tag_key)
+            TagTestOperation::LessThan(tag_value) => object_tags
+                .get(&self.tag_key)
                 .and_then(|s| s.parse::<TagNumericValue>().ok())
                 .is_some_and(|val| val < *tag_value),
-            Self::LessThanOrEqual(tag_key, tag_value) => object_tags
-                .get(tag_key)
+            TagTestOperation::LessThanOrEqual(tag_value) => object_tags
+                .get(&self.tag_key)
                 .and_then(|s| s.parse::<TagNumericValue>().ok())
                 .is_some_and(|val| val <= *tag_value),
-            Self::GreaterThan(tag_key, tag_value) => object_tags
-                .get(tag_key)
+            TagTestOperation::GreaterThan(tag_value) => object_tags
+                .get(&self.tag_key)
                 .and_then(|s| s.parse::<TagNumericValue>().ok())
                 .is_some_and(|val| val > *tag_value),
-            Self::GreaterThanOrEqual(tag_key, tag_value) => object_tags
-                .get(tag_key)
+            TagTestOperation::GreaterThanOrEqual(tag_value) => object_tags
+                .get(&self.tag_key)
                 .and_then(|s| s.parse::<TagNumericValue>().ok())
                 .is_some_and(|val| val >= *tag_value),
-            Self::Matches(tag_key, regex) => object_tags
-                .get(tag_key)
+            TagTestOperation::Matches(regex) => object_tags
+                .get(&self.tag_key)
                 .is_some_and(|val| regex.is_full_match(val)),
         }
     }
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum RoleTest {
+pub(crate) struct RawTagKey(pub String);
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum RoleTest<TRelationRole> {
     Set,
     NotSet,
-    Equal(RelationRoleKey),
-    NotEqual(RelationRoleKey),
+    Equal(TRelationRole),
+    NotEqual(TRelationRole),
 }
 
-impl RoleTest {
+impl RoleTest<RelationRoleKey> {
     fn matches(&self, role: Option<RelationRoleKey>) -> bool {
         const EMPTY_ROLE_KEY: RelationRoleKey = RelationRoleKey::EMPTY_ROLE_KEY;
         match self {
@@ -220,6 +239,9 @@ impl RoleTest {
         }
     }
 }
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct RawRelationRole(pub String);
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum TagValue {

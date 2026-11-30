@@ -1,33 +1,23 @@
-use crate::{
-    error::MapCssParseError,
-    parser::{Parse, ParseContext},
-};
+use crate::parser::{MapCssParser, Parse, typed_declaration};
 
-use cssparser::{Parser, ascii_case_insensitive_map};
-use map_data::TagKey;
-
-type PropertyValueParser =
-    for<'i> fn(&mut Parser<'i, '_>, &mut ParseContext) -> Result<Declaration, MapCssParseError<'i>>;
+use nom::{Parser, branch::alt};
 
 macro_rules! typed_declaration_properties {
-    ($(($name:literal, $enum_key:ident, $type:ty)),* $(,)?) => {
+    ($(($name:literal, $enum_key:ident, $type:ident)),* $(,)?) => {
         #[derive(Clone, Debug, PartialEq)]
-        pub(crate) enum Declaration {
+        pub(crate) enum Declaration<TTagKey> {
             $(
                 $enum_key($type),
             )*
         }
 
-        impl Declaration {
-            pub fn get_value_parser(property_name: &str) -> Option<PropertyValueParser> {
-                ascii_case_insensitive_map! {
-                    PropertyValueParserMap -> PropertyValueParser = {
-                        $(
-                            $name => |input, ctx| <$type as Parse>::parse(input, ctx).map(Declaration::$enum_key),
-                        )*
-                    }
-                }
-                PropertyValueParserMap::get(property_name).copied()
+        impl<TTagKey: Parse> Declaration<TTagKey> {
+            pub fn get_inner_parser<'a>() -> impl MapCssParser<'a, Self> {
+                alt([ // workaround because alt() only supports tuples up to a certain size
+                    $(
+                        (|input| typed_declaration($name, Declaration::$enum_key).parse(input)) as fn(_) -> _,
+                    )*
+                ])
             }
         }
     };
@@ -57,7 +47,7 @@ typed_declaration_properties!(
     ("font-variant", FontVariant, FontVariant),
     ("text-decoration", TextDecoration, TextDecoration),
     ("text-transform", TextTransform, TextTransform),
-    ("text", Text, TagKey),
+    ("text", Text, TTagKey),
     ("text-color", TextColor, Color),
     ("text-opacity", TextOpacity, Float),
     ("text-position", TextPosition, TextPosition),

@@ -1,7 +1,10 @@
-use cssparser::ParseError;
+use std::num::ParseIntError;
+
+use nom::error::{ErrorKind, FromExternalError, ParseError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MapCssErrorKind {
+    Nom(ErrorKind),
     ObjectTypeExpected,
     TagKeyExpected,
     TagValueExpected,
@@ -31,17 +34,11 @@ pub enum MapCssErrorKind {
     CommaSeparatedIntegerListExpected,
     CommaSeparatedIntegerListTooShort,
     FontWeightExpected,
-    InvalidFontWeight,
     FontStyleExpected,
-    InvalidFontStyle,
     FontVariantExpected,
-    InvalidFontVariant,
     TextDecorationExpected,
-    InvalidTextDecoration,
     TextTransformExpected,
-    InvalidTextTransform,
     TextPositionExpected,
-    InvalidTextPosition,
     PropertyNameExpected,
     UnsupportedPropertyName,
     ColonExpected,
@@ -49,4 +46,45 @@ pub enum MapCssErrorKind {
     DeclarationBlockExpected,
 }
 
-pub type MapCssParseError<'i> = ParseError<'i, MapCssErrorKind>;
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct MapCssError<I> {
+    pub input: I,
+    pub kind: MapCssErrorKind,
+}
+
+impl<I> ParseError<I> for MapCssError<I> {
+    fn from_error_kind(input: I, kind: ErrorKind) -> Self {
+        Self {
+            input,
+            kind: MapCssErrorKind::Nom(kind),
+        }
+    }
+
+    fn append(_input: I, _kind: ErrorKind, other: Self) -> Self {
+        other
+    }
+}
+
+impl<I> FromExternalError<I, MapCssErrorKind> for MapCssError<I> {
+    fn from_external_error(input: I, _kind: ErrorKind, e: MapCssErrorKind) -> Self {
+        Self { input, kind: e }
+    }
+}
+
+impl<I> FromExternalError<I, ParseIntError> for MapCssError<I> {
+    fn from_external_error(input: I, kind: ErrorKind, _e: ParseIntError) -> Self {
+        Self {
+            input,
+            kind: MapCssErrorKind::Nom(kind),
+        }
+    }
+}
+
+impl<I> FromExternalError<I, regex::Error> for MapCssError<I> {
+    fn from_external_error(input: I, _kind: ErrorKind, _e: regex::Error) -> Self {
+        Self {
+            input,
+            kind: MapCssErrorKind::InvalidRegex,
+        }
+    }
+}
