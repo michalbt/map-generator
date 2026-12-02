@@ -1,3 +1,4 @@
+mod combinator;
 mod declaration;
 mod parse;
 mod primitive;

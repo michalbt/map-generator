@@ -11,6 +11,7 @@ use nom::{
 use crate::{
     error::{MapCssError, MapCssErrorKind},
     parser::{
+        combinator::comma_separated1,
         parse::{Input, Parse, WithError},
         primitive::{float, integer, regex, string_or_ident},
         whitespace::{whitespace0, whitespace1},
@@ -23,6 +24,8 @@ use crate::{
 };
 
 use super::parse::MapCssParser;
+
+// TODO: use cut() where appropriate
 
 const ROLE_PSEUDO_TAG: &str = "role";
 
@@ -102,38 +105,6 @@ impl Parse for Regex {
             .with_error(MapCssErrorKind::RegexExpected)
     }
 }
-
-/*fn parse_equal_operator(input: &mut Parser) -> Result<(), ()> {
-    input.expect_delim('=').map_err(|_| ())
-}
-
-fn parse_not_equal_operator(input: &mut Parser) -> Result<(), ()> {
-    input.expect_delim('!').map_err(|_| ())?;
-    input.expect_delim('=').map_err(|_| ())
-}
-
-fn parse_less_than_operator(input: &mut Parser) -> Result<(), ()> {
-    input.expect_delim('<').map_err(|_| ())
-}
-
-fn parse_less_than_or_equal_operator(input: &mut Parser) -> Result<(), ()> {
-    input.expect_delim('<').map_err(|_| ())?;
-    input.expect_delim('=').map_err(|_| ())
-}
-
-fn parse_greater_than_operator(input: &mut Parser) -> Result<(), ()> {
-    input.expect_delim('>').map_err(|_| ())
-}
-
-fn parse_greater_than_or_equal_operator(input: &mut Parser) -> Result<(), ()> {
-    input.expect_delim('>').map_err(|_| ())?;
-    input.expect_delim('=').map_err(|_| ())
-}
-
-fn parse_matches_operator(input: &mut Parser) -> Result<(), ()> {
-    input.expect_delim('=').map_err(|_| ())?;
-    input.expect_delim('~').map_err(|_| ())
-}*/
 
 impl Parse for RawRelationRole {
     fn parse<'a>() -> impl MapCssParser<'a, Self> {
@@ -278,11 +249,7 @@ impl Parse for SelectorChain<RawTagKey, RawRelationRole> {
 
 impl Parse for SelectorAlternatives<RawTagKey, RawRelationRole> {
     fn parse<'a>() -> impl MapCssParser<'a, Self> {
-        separated_list1(
-            delimited(whitespace0, char(','), whitespace0),
-            SelectorChain::parse(),
-        )
-        .map(SelectorAlternatives::new)
+        comma_separated1(SelectorChain::parse()).map(SelectorAlternatives::new)
     }
 }
 /*

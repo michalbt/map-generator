@@ -11,7 +11,13 @@ use nom::{
     sequence::delimited,
 };
 
-use crate::parser::parse::{Input, MapCssResult};
+use crate::{
+    error::MapCssErrorKind,
+    parser::{
+        parse::{Input, MapCssResult, WithError},
+        whitespace::whitespace0,
+    },
+};
 
 fn double_quoted_string_component(input: Input<'_>) -> MapCssResult<'_, &str> {
     alt((
@@ -77,4 +83,10 @@ pub(crate) fn integer(input: Input) -> MapCssResult<i32> {
 
 pub(crate) fn float(input: Input) -> MapCssResult<f32> {
     nom_float.parse(input)
+}
+
+pub(crate) fn comma(input: Input) -> MapCssResult<()> {
+    value((), (whitespace0, char(','), whitespace0))
+        .with_error(MapCssErrorKind::CommaExpected)
+        .parse(input)
 }

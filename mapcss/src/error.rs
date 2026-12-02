@@ -88,3 +88,25 @@ impl<I> FromExternalError<I, regex::Error> for MapCssError<I> {
         }
     }
 }
+
+pub(crate) struct InvalidHashColorError;
+
+impl<I> FromExternalError<I, InvalidHashColorError> for MapCssError<I> {
+    fn from_external_error(input: I, _kind: ErrorKind, _e: InvalidHashColorError) -> Self {
+        Self {
+            input,
+            kind: MapCssErrorKind::InvalidHashColor,
+        }
+    }
+}
+
+pub(crate) struct InvalidNamedColorError;
+
+impl<I> FromExternalError<I, InvalidNamedColorError> for MapCssError<I> {
+    fn from_external_error(input: I, _kind: ErrorKind, _e: InvalidNamedColorError) -> Self {
+        Self {
+            input,
+            kind: MapCssErrorKind::InvalidNamedColor,
+        }
+    }
+}
