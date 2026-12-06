@@ -3,7 +3,7 @@ use nom::{
     branch::alt,
     bytes::complete::{tag, tag_no_case},
     character::complete::char,
-    combinator::{success, value},
+    combinator::{cut, success, value},
     multi::{many0, separated_list1},
     sequence::{delimited, preceded},
 };
@@ -24,8 +24,6 @@ use crate::{
 };
 
 use super::parse::MapCssParser;
-
-// TODO: use cut() where appropriate
 
 const ROLE_PSEUDO_TAG: &str = "role";
 
@@ -164,25 +162,30 @@ fn tests_starting_with_exclamation<'a>() -> impl MapCssParser<'a, TagOrRoleTest>
 
 fn tests_starting_with_role_pseudo_tag<'a>() -> impl MapCssParser<'a, RoleTest<RawRelationRole>> {
     alt((
-        preceded(not_equal_operator(), RawRelationRole::parse()).map(RoleTest::NotEqual),
-        preceded(equal_operator(), RawRelationRole::parse()).map(RoleTest::Equal),
+        preceded(not_equal_operator(), cut(RawRelationRole::parse())).map(RoleTest::NotEqual),
+        preceded(equal_operator(), cut(RawRelationRole::parse())).map(RoleTest::Equal),
         success(RoleTest::Set),
     ))
     .with_error(MapCssErrorKind::InvalidTokenInsideRoleTest)
 }
 
 fn tests_starting_with_tag_key<'a>() -> impl MapCssParser<'a, TagTestOperation> {
+    // Order is important: operators must come before their prefixes (e.g. "<=" before "<")
     alt((
-        preceded(matches_operator(), Regex::parse()).map(TagTestOperation::Matches),
-        preceded(less_than_or_equal_operator(), TagNumericValue::parse())
+        preceded(matches_operator(), cut(Regex::parse())).map(TagTestOperation::Matches),
+        preceded(less_than_or_equal_operator(), cut(TagNumericValue::parse()))
             .map(TagTestOperation::LessThanOrEqual),
-        preceded(greater_than_or_equal_operator(), TagNumericValue::parse())
-            .map(TagTestOperation::GreaterThanOrEqual),
-        preceded(not_equal_operator(), TagValue::parse()).map(TagTestOperation::NotEqual),
-        preceded(less_than_operator(), TagNumericValue::parse()).map(TagTestOperation::LessThan),
-        preceded(greater_than_operator(), TagNumericValue::parse())
+        preceded(
+            greater_than_or_equal_operator(),
+            cut(TagNumericValue::parse()),
+        )
+        .map(TagTestOperation::GreaterThanOrEqual),
+        preceded(not_equal_operator(), cut(TagValue::parse())).map(TagTestOperation::NotEqual),
+        preceded(less_than_operator(), cut(TagNumericValue::parse()))
+            .map(TagTestOperation::LessThan),
+        preceded(greater_than_operator(), cut(TagNumericValue::parse()))
             .map(TagTestOperation::GreaterThan),
-        preceded(equal_operator(), TagValue::parse()).map(TagTestOperation::Equal),
+        preceded(equal_operator(), cut(TagValue::parse())).map(TagTestOperation::Equal),
         success::<Input, _, MapCssError<_>>(TagTestOperation::Set),
     ))
     .with_error(MapCssErrorKind::InvalidTokenInsideTagTest)
@@ -191,10 +194,10 @@ fn tests_starting_with_tag_key<'a>() -> impl MapCssParser<'a, TagTestOperation> 
 fn tests_starting_with_any_key<'a>() -> impl MapCssParser<'a, TagOrRoleTest> {
     TagKeyOrPseudoTag::parse().flat_map(|t| {
         move |input| match &t {
-            TagKeyOrPseudoTag::Role => tests_starting_with_role_pseudo_tag()
+            TagKeyOrPseudoTag::Role => cut(tests_starting_with_role_pseudo_tag())
                 .map(TagOrRoleTest::RoleTest)
                 .parse(input),
-            TagKeyOrPseudoTag::TagKey(tag_key) => tests_starting_with_tag_key()
+            TagKeyOrPseudoTag::TagKey(tag_key) => cut(tests_starting_with_tag_key())
                 .map(|operation| {
                     TagOrRoleTest::TagTest(TagTest {
                         tag_key: tag_key.clone(),
@@ -210,12 +213,15 @@ impl Parse for TagOrRoleTest {
     fn parse<'a>() -> impl MapCssParser<'a, Self> {
         delimited(
             (char('['), whitespace0),
-            alt((
-                preceded(char('!'), tests_starting_with_exclamation()),
+            cut(alt((
+                preceded(char('!'), cut(tests_starting_with_exclamation())),
                 tests_starting_with_any_key(),
-            ))
+            )))
             .with_error(MapCssErrorKind::TagKeyOrExclamationExpected),
-            (whitespace0, char(']')),
+            (
+                whitespace0,
+                cut(char(']').with_error(MapCssErrorKind::ClosingSquareBracketExpected)),
+            ),
         )
         .with_error(MapCssErrorKind::TestBlockExpected)
     }

@@ -1,9 +1,12 @@
 use nom::{
-    bytes::complete::tag_no_case, character::complete::char, multi::separated_list1,
-    sequence::delimited,
+    bytes::complete::tag_no_case, character::complete::char, combinator::cut,
+    multi::separated_list1, sequence::delimited,
 };
 
-use crate::parser::{MapCssParser, primitive::comma, whitespace::whitespace0};
+use crate::{
+    error::MapCssErrorKind,
+    parser::{MapCssParser, parse::WithError, primitive::comma, whitespace::whitespace0},
+};
 
 pub(crate) fn function_call<'a, T>(
     function_name: &str,
@@ -16,8 +19,11 @@ pub(crate) fn function_call<'a, T>(
             char('('),
             whitespace0,
         ),
-        inner,
-        (whitespace0, char(')')),
+        cut(inner),
+        (
+            whitespace0,
+            cut(char(')').with_error(MapCssErrorKind::ClosingParenthesisExpected)),
+        ),
     )
 }
 

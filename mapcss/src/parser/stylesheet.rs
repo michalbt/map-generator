@@ -1,4 +1,6 @@
-use nom::{Parser, character::complete::char, multi::separated_list0, sequence::delimited};
+use nom::{
+    Parser, character::complete::char, combinator::cut, multi::separated_list0, sequence::delimited,
+};
 
 use crate::{
     error::MapCssErrorKind,
@@ -23,8 +25,11 @@ impl Parse for Rule<RawTagKey, RawRelationRole> {
                     char('{').with_error(MapCssErrorKind::DeclarationBlockExpected),
                     whitespace0,
                 ),
-                separated_list0(whitespace0, Declaration::parse()),
-                (whitespace0, char('}')),
+                cut(separated_list0(whitespace0, Declaration::parse())),
+                (
+                    whitespace0,
+                    cut(char('}').with_error(MapCssErrorKind::UnclosedDeclarationBlock)),
+                ),
             ),
         )
             .map(|(selector, declarations)| Self {

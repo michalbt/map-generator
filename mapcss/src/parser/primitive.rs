@@ -5,7 +5,7 @@ use nom::{
     branch::alt,
     bytes::complete::{is_not, tag},
     character::complete::{alpha1, alphanumeric1, char, digit1, none_of},
-    combinator::{peek, recognize, value},
+    combinator::{cut, peek, recognize, value},
     multi::{many0, many0_count},
     number::complete::float as nom_float,
     sequence::delimited,
@@ -39,11 +39,15 @@ fn single_quoted_string_component(input: Input<'_>) -> MapCssResult<'_, &str> {
 
 pub(crate) fn string(input: Input) -> MapCssResult<String> {
     alt((
-        delimited(char('"'), many0(double_quoted_string_component), char('"')),
+        delimited(
+            char('"'),
+            many0(double_quoted_string_component),
+            cut(char('"').with_error(MapCssErrorKind::UnclosedDoubleQuotedString)),
+        ),
         delimited(
             char('\''),
             many0(single_quoted_string_component),
-            char('\''),
+            cut(char('\'').with_error(MapCssErrorKind::UnclosedSingleQuotedString)),
         ),
     ))
     .map(|v| v.join(""))
@@ -72,9 +76,13 @@ fn regex_component(input: Input<'_>) -> MapCssResult<'_, &str> {
 }
 
 pub(crate) fn regex(input: Input) -> MapCssResult<String> {
-    delimited(char('/'), many0(regex_component), char('/'))
-        .map(|v| v.join(""))
-        .parse(input)
+    delimited(
+        char('/'),
+        many0(regex_component),
+        cut(char('/').with_error(MapCssErrorKind::UnclosedRegex)),
+    )
+    .map(|v| v.join(""))
+    .parse(input)
 }
 
 pub(crate) fn integer(input: Input) -> MapCssResult<i32> {

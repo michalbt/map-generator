@@ -3,7 +3,7 @@ use nom::Parser;
 use nom::branch::alt;
 use nom::bytes::complete::tag_no_case;
 use nom::character::complete::{char, hex_digit1};
-use nom::combinator::{fail, value, verify};
+use nom::combinator::{cut, fail, value, verify};
 use nom::sequence::{delimited, preceded, terminated};
 
 use crate::error::MapCssErrorKind::{self, IntegerExpected};
@@ -58,7 +58,7 @@ fn convert_hex_hash_color(hex_color: &str) -> Result<Color, InvalidHashColorErro
 }
 
 fn hex_hash_color<'a>() -> impl MapCssParser<'a, Color> {
-    preceded(char('#'), hex_digit1.map_res(convert_hex_hash_color))
+    preceded(char('#'), cut(hex_digit1.map_res(convert_hex_hash_color)))
         .with_error(MapCssErrorKind::InvalidHashColor)
 }
 
@@ -244,10 +244,10 @@ pub(crate) fn typed_declaration<'a, TValue: Parse, TTagKey: Parse>(
             char(':').with_error(MapCssErrorKind::ColonExpected),
             whitespace0,
         ),
-        TValue::parse(),
+        cut(TValue::parse()),
         (
             whitespace0,
-            char(';').with_error(MapCssErrorKind::SemicolonExpected),
+            cut(char(';').with_error(MapCssErrorKind::SemicolonExpected)),
         ),
     )
     .map(mapping)

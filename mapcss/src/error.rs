@@ -17,7 +17,13 @@ pub enum MapCssErrorKind {
     TagKeyOrExclamationExpected,
     InvalidTokenInsideTagTest,
     InvalidTokenInsideRoleTest,
+    ClosingSquareBracketExpected,
     InvalidPseudoTagUsage,
+    ClosingParenthesisExpected,
+    UnclosedDoubleQuotedString,
+    UnclosedSingleQuotedString,
+    UnclosedRegex,
+    UnclosedMultilineComment,
     IntegerExpected,
     FloatExpected,
     PercentageExpected,
@@ -44,6 +50,7 @@ pub enum MapCssErrorKind {
     ColonExpected,
     SemicolonExpected,
     DeclarationBlockExpected,
+    UnclosedDeclarationBlock,
 }
 
 #[derive(Clone, Debug, PartialEq)]

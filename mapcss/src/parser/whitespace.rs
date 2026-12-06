@@ -3,18 +3,29 @@ use nom::{
     branch::alt,
     bytes::complete::{is_not, tag, take_until},
     character::complete::multispace1,
-    combinator::value,
+    combinator::{cut, rest, value},
     multi::{many0_count, many1_count},
 };
 
-use crate::parser::parse::{Input, MapCssResult};
+use crate::{
+    error::MapCssErrorKind,
+    parser::parse::{Input, MapCssResult, WithError},
+};
 
 fn single_line_comment(input: Input) -> MapCssResult<()> {
-    value((), (tag("//"), is_not("\n\r"))).parse(input)
+    value((), (tag("//"), alt((is_not("\n\r"), rest)))).parse(input)
 }
 
 fn multi_line_comment(input: Input) -> MapCssResult<()> {
-    value((), (tag("/*"), take_until("*/"), tag("*/"))).parse(input)
+    value(
+        (),
+        (
+            tag("/*"),
+            cut(take_until("*/").with_error(MapCssErrorKind::UnclosedMultilineComment)),
+            tag("*/"),
+        ),
+    )
+    .parse(input)
 }
 
 fn whitespace_component(input: Input) -> MapCssResult<()> {
