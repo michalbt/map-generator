@@ -1,5 +1,4 @@
-use std::collections::HashMap;
-use std::fmt::Debug;
+use std::{collections::HashMap, fmt::Debug};
 
 pub trait KeyedMappingKey: Debug + Copy {
     fn from_raw(raw: usize) -> Self;

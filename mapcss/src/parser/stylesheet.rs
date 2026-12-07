@@ -5,18 +5,20 @@ use nom::{
 use crate::{
     error::MapCssErrorKind,
     parser::{
+        MapCssParser,
         parse::{Parse, WithError},
         whitespace::whitespace0,
     },
     types::{
         declaration::Declaration,
-        selector::{RawRelationRole, RawTagKey, SelectorAlternatives},
+        selector::SelectorAlternatives,
         stylesheet::{Rule, Stylesheet},
+        tag_or_role_test::{RawRelationRole, RawTagKey},
     },
 };
 
 impl Parse for Rule<RawTagKey, RawRelationRole> {
-    fn parse<'a>() -> impl super::MapCssParser<'a, Self> {
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
         (
             SelectorAlternatives::parse(),
             delimited(
@@ -40,7 +42,7 @@ impl Parse for Rule<RawTagKey, RawRelationRole> {
 }
 
 impl Parse for Stylesheet<RawTagKey, RawRelationRole> {
-    fn parse<'a>() -> impl super::MapCssParser<'a, Self> {
+    fn parse<'a>() -> impl MapCssParser<'a, Self> {
         delimited(
             whitespace0,
             separated_list0(whitespace0, Rule::parse()),
