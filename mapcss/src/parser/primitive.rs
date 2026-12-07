@@ -5,7 +5,7 @@ use nom::{
     branch::alt,
     bytes::complete::{is_not, tag},
     character::complete::{alpha1, alphanumeric1, char, digit1, none_of},
-    combinator::{cut, peek, recognize, value},
+    combinator::{all_consuming, cut, opt, peek, recognize, value},
     multi::{many0, many0_count},
     number::complete::float as nom_float,
     sequence::delimited,
@@ -85,12 +85,18 @@ pub(crate) fn regex(input: Input) -> MapCssResult<String> {
     .parse(input)
 }
 
-pub(crate) fn integer(input: Input) -> MapCssResult<i32> {
-    digit1.map_res(i32::from_str).parse(input)
-}
-
 pub(crate) fn float(input: Input) -> MapCssResult<f32> {
     nom_float.parse(input)
+}
+
+pub(crate) fn integer(input: Input) -> MapCssResult<i32> {
+    // Parses a float fully and then tries to re-parse it as an integer to prevent
+    // inputs like "12.3" getting parsed as 12 with ".3" as remaining input
+    recognize(float)
+        .and_then(all_consuming(
+            recognize((opt(char('-')), digit1)).map_res(i32::from_str),
+        ))
+        .parse(input)
 }
 
 pub(crate) fn comma(input: Input) -> MapCssResult<()> {

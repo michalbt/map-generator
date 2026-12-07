@@ -3,7 +3,7 @@ use nom::{
     branch::alt,
     bytes::complete::{tag, tag_no_case},
     character::complete::char,
-    combinator::{cut, success, value},
+    combinator::{cut, eof, fail, not, success, value},
     multi::{many0, separated_list1},
     sequence::{delimited, preceded},
 };
@@ -91,8 +91,8 @@ impl Parse for TagValue {
         alt((
             TagNumericValue::parse().map(Self::Numeric),
             TagStringValue::parse().map(Self::String),
+            fail().with_error(MapCssErrorKind::TagValueExpected),
         ))
-        .with_error(MapCssErrorKind::TagValueExpected)
     }
 }
 
@@ -166,7 +166,6 @@ fn tests_starting_with_role_pseudo_tag<'a>() -> impl MapCssParser<'a, RoleTest<R
         preceded(equal_operator(), cut(RawRelationRole::parse())).map(RoleTest::Equal),
         success(RoleTest::Set),
     ))
-    .with_error(MapCssErrorKind::InvalidTokenInsideRoleTest)
 }
 
 fn tests_starting_with_tag_key<'a>() -> impl MapCssParser<'a, TagTestOperation> {
@@ -188,7 +187,6 @@ fn tests_starting_with_tag_key<'a>() -> impl MapCssParser<'a, TagTestOperation> 
         preceded(equal_operator(), cut(TagValue::parse())).map(TagTestOperation::Equal),
         success::<Input, _, MapCssError<_>>(TagTestOperation::Set),
     ))
-    .with_error(MapCssErrorKind::InvalidTokenInsideTagTest)
 }
 
 fn tests_starting_with_any_key<'a>() -> impl MapCssParser<'a, TagOrRoleTest> {
@@ -216,11 +214,12 @@ impl Parse for TagOrRoleTest {
             cut(alt((
                 preceded(char('!'), cut(tests_starting_with_exclamation())),
                 tests_starting_with_any_key(),
-            )))
-            .with_error(MapCssErrorKind::TagKeyOrExclamationExpected),
+                fail().with_error(MapCssErrorKind::TagKeyOrExclamationExpected),
+            ))),
             (
                 whitespace0,
-                cut(char(']').with_error(MapCssErrorKind::ClosingSquareBracketExpected)),
+                cut(not(eof).with_error(MapCssErrorKind::UnclosedTestBlock)),
+                cut(char(']').with_error(MapCssErrorKind::InvalidTokenInsideTest)),
             ),
         )
         .with_error(MapCssErrorKind::TestBlockExpected)
@@ -258,301 +257,462 @@ impl Parse for SelectorAlternatives<RawTagKey, RawRelationRole> {
         comma_separated1(SelectorChain::parse()).map(SelectorAlternatives::new)
     }
 }
-/*
+
 #[cfg(test)]
 mod tests {
-    use cssparser::{BasicParseErrorKind, Token};
-
     use crate::parser::test_helpers::*;
 
     use super::*;
 
     #[test]
     fn object_type_parsing() {
-        parse_all_and_expect(ObjectType::parse, "node", ObjectType::Node);
-        parse_all_and_expect(ObjectType::parse, "Way", ObjectType::Way);
-        parse_all_and_expect(ObjectType::parse, "RELATION", ObjectType::Relation);
-        parse_all_and_expect(ObjectType::parse, "aReA", ObjectType::Area);
-        parse_all_and_expect(ObjectType::parse, "line", ObjectType::Line);
-        parse_all_and_expect(ObjectType::parse, "canvas", ObjectType::Canvas);
-        parse_all_and_expect(ObjectType::parse, "*", ObjectType::Any);
-        parse_all_and_expect_error(
-            ObjectType::parse,
+        expect_ok(ObjectType::parse(), "node", ObjectType::Node);
+        expect_ok(ObjectType::parse(), "Way", ObjectType::Way);
+        expect_ok(ObjectType::parse(), "RELATION", ObjectType::Relation);
+        expect_ok(ObjectType::parse(), "aReA", ObjectType::Area);
+        expect_ok(ObjectType::parse(), "line", ObjectType::Line);
+        expect_ok(ObjectType::parse(), "canvas", ObjectType::Canvas);
+        expect_ok(ObjectType::parse(), "*", ObjectType::Any);
+        expect_error(
+            ObjectType::parse(),
             "something",
             MapCssErrorKind::ObjectTypeExpected,
         );
-        parse_all_and_expect_error(ObjectType::parse, "", MapCssErrorKind::ObjectTypeExpected);
+        expect_error(ObjectType::parse(), "", MapCssErrorKind::ObjectTypeExpected);
     }
 
     #[test]
     fn tag_key_parsing() {
-        parse_all_and_expect(TagKey::parse, "\"some key\"", TagKey("some key".into()));
-        parse_all_and_expect(TagKey::parse, "\"123 + :#?\"", TagKey("123 + :#?".into()));
-        parse_all_and_expect(TagKey::parse, "some_value", TagKey("some_value".into()));
-        parse_all_and_expect_remaining(TagKey::parse, "key=value", "=value");
-        parse_all_and_expect_error(TagKey::parse, "123", MapCssErrorKind::TagKeyExpected);
+        expect_ok(
+            TagKeyOrPseudoTag::parse(),
+            "\"some key\"",
+            TagKeyOrPseudoTag::TagKey(RawTagKey("some key".into())),
+        );
+        expect_ok(
+            TagKeyOrPseudoTag::parse(),
+            "\"123 + :#?\"",
+            TagKeyOrPseudoTag::TagKey(RawTagKey("123 + :#?".into())),
+        );
+        expect_ok(
+            TagKeyOrPseudoTag::parse(),
+            "some_value",
+            TagKeyOrPseudoTag::TagKey(RawTagKey("some_value".into())),
+        );
+        expect_ok(TagKeyOrPseudoTag::parse(), "role", TagKeyOrPseudoTag::Role);
+        expect_remaining(TagKeyOrPseudoTag::parse(), "key=value", "=value");
+        expect_error(
+            TagKeyOrPseudoTag::parse(),
+            "123",
+            MapCssErrorKind::TagKeyExpected,
+        );
     }
 
     #[test]
     fn tag_value_parsing() {
-        parse_all_and_expect(
-            TagValue::parse,
+        expect_ok(
+            TagValue::parse(),
             "\"some value\"",
             TagValue::String(TagStringValue("some value".into())),
         );
-        parse_all_and_expect(
-            TagValue::parse,
+        expect_ok(
+            TagValue::parse(),
             "some_value",
             TagValue::String(TagStringValue("some_value".into())),
         );
-        parse_all_and_expect_remaining(TagValue::parse, "some value", " value");
-        parse_all_and_expect(
-            TagValue::parse,
+        expect_remaining(TagValue::parse(), "some value", " value");
+        expect_ok(
+            TagValue::parse(),
             "12.3",
             TagValue::Numeric(TagNumericValue::Float(12.3)),
         );
-        parse_all_and_expect(
-            TagValue::parse,
+        expect_ok(
+            TagValue::parse(),
             "8765",
             TagValue::Numeric(TagNumericValue::Integer(8765)),
         );
-        parse_all_and_expect_error(TagValue::parse, "123a", MapCssErrorKind::TagValueExpected);
+        expect_error(
+            TagValue::parse(),
+            "#ff0000",
+            MapCssErrorKind::TagValueExpected,
+        );
     }
 
     #[test]
     fn regex_parsing() {
-        parse_all_and_expect(
-            Regex::parse,
-            "\"\\\\d{4}-\\\\d{2}-\\\\d{2}\"", // Double escaping: one for Rust, one for MapCSS
-            Regex(regex::Regex::new("^\\d{4}-\\d{2}-\\d{2}$").unwrap()),
+        expect_ok(
+            Regex::parse(),
+            "/\\d{4}-\\d{2}-\\d{2}/",
+            Regex::new("\\d{4}-\\d{2}-\\d{2}").unwrap(),
         );
-        parse_all_and_expect_error(Regex::parse, "/abc/", MapCssErrorKind::RegexExpected);
-        parse_all_and_expect_error(Regex::parse, "abc", MapCssErrorKind::RegexExpected);
-        parse_all_and_expect_error(Regex::parse, "\"(\"", MapCssErrorKind::InvalidRegex);
+        expect_error(Regex::parse(), "\"abc\"", MapCssErrorKind::RegexExpected);
+        expect_error(Regex::parse(), "abc", MapCssErrorKind::RegexExpected);
+        expect_error(Regex::parse(), "/(/", MapCssErrorKind::InvalidRegex);
     }
 
     #[test]
-    fn test_parsing() {
-        parse_all_and_expect(
-            Test::parse,
+    fn tag_or_role_test_parsing() {
+        expect_ok(
+            TagOrRoleTest::parse(),
             "[key=value]",
-            Test::Equal(
-                TagKey("key".into()),
-                TagValue::String(TagStringValue("value".into())),
-            ),
+            TagOrRoleTest::TagTest(TagTest {
+                tag_key: RawTagKey("key".into()),
+                operation: TagTestOperation::Equal(TagValue::String(TagStringValue(
+                    "value".into(),
+                ))),
+            }),
         );
-        parse_all_and_expect(
-            Test::parse,
+        expect_ok(
+            TagOrRoleTest::parse(),
             "[\"key\"!=\"value\"]",
-            Test::NotEqual(
-                TagKey("key".into()),
-                TagValue::String(TagStringValue("value".into())),
-            ),
+            TagOrRoleTest::TagTest(TagTest {
+                tag_key: RawTagKey("key".into()),
+                operation: TagTestOperation::NotEqual(TagValue::String(TagStringValue(
+                    "value".into(),
+                ))),
+            }),
         );
-        parse_all_and_expect(
-            Test::parse,
+        expect_ok(
+            TagOrRoleTest::parse(),
             "[ \"key\" < 3 ]",
-            Test::LessThan(TagKey("key".into()), TagNumericValue::Integer(3)),
+            TagOrRoleTest::TagTest(TagTest {
+                tag_key: RawTagKey("key".into()),
+                operation: TagTestOperation::LessThan(TagNumericValue::Integer(3)),
+            }),
         );
-        parse_all_and_expect(
-            Test::parse,
+        expect_ok(
+            TagOrRoleTest::parse(),
             "[\"#key 123?\"<=2.7]",
-            Test::LessThanOrEqual(TagKey("#key 123?".into()), TagNumericValue::Float(2.7)),
+            TagOrRoleTest::TagTest(TagTest {
+                tag_key: RawTagKey("#key 123?".into()),
+                operation: TagTestOperation::LessThanOrEqual(TagNumericValue::Float(2.7)),
+            }),
         );
-        parse_all_and_expect(
-            Test::parse,
+        expect_ok(
+            TagOrRoleTest::parse(),
             "[_key > -15]",
-            Test::GreaterThan(TagKey("_key".into()), TagNumericValue::Integer(-15)),
+            TagOrRoleTest::TagTest(TagTest {
+                tag_key: RawTagKey("_key".into()),
+                operation: TagTestOperation::GreaterThan(TagNumericValue::Integer(-15)),
+            }),
         );
-        parse_all_and_expect(
-            Test::parse,
+        expect_ok(
+            TagOrRoleTest::parse(),
             "[KEY2 >= 4e-9]",
-            Test::GreaterThanOrEqual(TagKey("KEY2".into()), TagNumericValue::Float(4e-9)),
+            TagOrRoleTest::TagTest(TagTest {
+                tag_key: RawTagKey("KEY2".into()),
+                operation: TagTestOperation::GreaterThanOrEqual(TagNumericValue::Float(4e-9)),
+            }),
         );
-        parse_all_and_expect(
-            Test::parse,
-            "[key =~ \"a+bc*\"]",
-            Test::Matches(
-                TagKey("key".into()),
-                Regex(regex::Regex::new("^a+bc*$").unwrap()),
-            ),
+        expect_ok(
+            TagOrRoleTest::parse(),
+            "[key =~ /a+bc*/]",
+            TagOrRoleTest::TagTest(TagTest {
+                tag_key: RawTagKey("key".into()),
+                operation: TagTestOperation::Matches(Regex::new("a+bc*").unwrap()),
+            }),
         );
-        parse_all_and_expect(Test::parse, "[key]", Test::Set(TagKey("key".into())));
-        parse_all_and_expect(Test::parse, "[\"key\"]", Test::Set(TagKey("key".into())));
-        parse_all_and_expect(Test::parse, "[!key]", Test::NotSet(TagKey("key".into())));
-        parse_all_and_expect_error(Test::parse, "something", MapCssErrorKind::TestBlockExpected);
-        parse_all_and_expect_error(
-            Test::parse,
+        expect_ok(
+            TagOrRoleTest::parse(),
+            "[key]",
+            TagOrRoleTest::TagTest(TagTest {
+                tag_key: RawTagKey("key".into()),
+                operation: TagTestOperation::Set,
+            }),
+        );
+        expect_ok(
+            TagOrRoleTest::parse(),
+            "[\"key\"]",
+            TagOrRoleTest::TagTest(TagTest {
+                tag_key: RawTagKey("key".into()),
+                operation: TagTestOperation::Set,
+            }),
+        );
+        expect_ok(
+            TagOrRoleTest::parse(),
+            "[!key]",
+            TagOrRoleTest::TagTest(TagTest {
+                tag_key: RawTagKey("key".into()),
+                operation: TagTestOperation::NotSet,
+            }),
+        );
+        expect_ok(
+            TagOrRoleTest::parse(),
+            "[role]",
+            TagOrRoleTest::RoleTest(RoleTest::Set),
+        );
+        expect_ok(
+            TagOrRoleTest::parse(),
+            "[!role]",
+            TagOrRoleTest::RoleTest(RoleTest::NotSet),
+        );
+        expect_ok(
+            TagOrRoleTest::parse(),
+            "[role='some role']",
+            TagOrRoleTest::RoleTest(RoleTest::Equal(RawRelationRole("some role".into()))),
+        );
+        expect_ok(
+            TagOrRoleTest::parse(),
+            "[role!=r]",
+            TagOrRoleTest::RoleTest(RoleTest::NotEqual(RawRelationRole("r".into()))),
+        );
+        expect_error(
+            TagOrRoleTest::parse(),
+            "something",
+            MapCssErrorKind::TestBlockExpected,
+        );
+        expect_error(
+            TagOrRoleTest::parse(),
             "[]",
             MapCssErrorKind::TagKeyOrExclamationExpected,
         );
-        parse_all_and_expect_error(
-            Test::parse,
+        expect_error(
+            TagOrRoleTest::parse(),
             "[key > value]",
             MapCssErrorKind::TagNumericValueExpected,
         );
-        parse_all_and_expect_error(Test::parse, "[key=]", MapCssErrorKind::TagValueExpected);
-        parse_all_and_expect_basic_error(
-            Test::parse,
-            "[!key=value]",
-            BasicParseErrorKind::UnexpectedToken(Token::Delim('=')),
+        expect_error(
+            TagOrRoleTest::parse(),
+            "[key=]",
+            MapCssErrorKind::TagValueExpected,
         );
-        parse_all_and_expect_error(Test::parse, "[!=7]", MapCssErrorKind::TagKeyExpected);
-        parse_all_and_expect_error(Test::parse, "[a==3]", MapCssErrorKind::TagValueExpected);
-        parse_all_and_expect_error(
-            Test::parse,
+        expect_error(
+            TagOrRoleTest::parse(),
+            "[!key=value]",
+            MapCssErrorKind::InvalidTokenInsideTest,
+        );
+        expect_error(
+            TagOrRoleTest::parse(),
+            "[!=7]",
+            MapCssErrorKind::TagKeyExpected,
+        );
+        expect_error(
+            TagOrRoleTest::parse(),
+            "[a==3]",
+            MapCssErrorKind::TagValueExpected,
+        );
+        expect_error(
+            TagOrRoleTest::parse(),
             "[a~=3]",
             MapCssErrorKind::InvalidTokenInsideTest,
         );
-        parse_all_and_expect_basic_error(
-            Test::parse,
+        expect_error(
+            TagOrRoleTest::parse(),
+            "[a=3",
+            MapCssErrorKind::UnclosedTestBlock,
+        );
+        expect_error(
+            TagOrRoleTest::parse(),
             "[key=value something]",
-            BasicParseErrorKind::UnexpectedToken(Token::Ident("something".into())),
+            MapCssErrorKind::InvalidTokenInsideTest,
+        );
+        expect_error(
+            TagOrRoleTest::parse(),
+            "[role>2]",
+            MapCssErrorKind::InvalidTokenInsideTest,
         );
     }
 
     #[test]
     fn basic_selector_parsing() {
-        parse_all_and_expect(
-            BasicSelector::parse,
+        expect_ok(
+            BasicSelector::parse(),
             "node",
-            BasicSelector::new(ObjectType::Node, vec![]),
+            BasicSelector::new(ObjectType::Node, vec![], vec![]),
         );
-        parse_all_and_expect(
-            BasicSelector::parse,
+        expect_ok(
+            BasicSelector::parse(),
             "node [key=value]",
             BasicSelector::new(
                 ObjectType::Node,
-                vec![Test::Equal(
-                    TagKey("key".into()),
-                    TagValue::String(TagStringValue("value".into())),
-                )],
+                vec![TagTest {
+                    tag_key: RawTagKey("key".into()),
+                    operation: TagTestOperation::Equal(TagValue::String(TagStringValue(
+                        "value".into(),
+                    ))),
+                }],
+                vec![],
             ),
         );
-        parse_all_and_expect(
-            BasicSelector::parse,
-            "*[key=value]",
+        expect_ok(
+            BasicSelector::parse(),
+            "*[key=value][role=someRole]",
             BasicSelector::new(
                 ObjectType::Any,
-                vec![Test::Equal(
-                    TagKey("key".into()),
-                    TagValue::String(TagStringValue("value".into())),
-                )],
+                vec![TagTest {
+                    tag_key: RawTagKey("key".into()),
+                    operation: TagTestOperation::Equal(TagValue::String(TagStringValue(
+                        "value".into(),
+                    ))),
+                }],
+                vec![RoleTest::Equal(RawRelationRole("someRole".into()))],
             ),
         );
-        parse_all_and_expect(
-            BasicSelector::parse,
+        expect_ok(
+            BasicSelector::parse(),
             "node[k1][k2][k3]",
             BasicSelector::new(
                 ObjectType::Node,
                 vec![
-                    Test::Set(TagKey("k1".into())),
-                    Test::Set(TagKey("k2".into())),
-                    Test::Set(TagKey("k3".into())),
+                    TagTest {
+                        tag_key: RawTagKey("k1".into()),
+                        operation: TagTestOperation::Set,
+                    },
+                    TagTest {
+                        tag_key: RawTagKey("k2".into()),
+                        operation: TagTestOperation::Set,
+                    },
+                    TagTest {
+                        tag_key: RawTagKey("k3".into()),
+                        operation: TagTestOperation::Set,
+                    },
                 ],
+                vec![],
             ),
         );
-        parse_all_and_expect_error(
-            BasicSelector::parse,
+        expect_error(
+            BasicSelector::parse(),
             "[k1]",
             MapCssErrorKind::ObjectTypeExpected,
         );
-        parse_all_and_expect_error(
-            BasicSelector::parse,
+        expect_error(
+            BasicSelector::parse(),
             "node[something < invalid]",
             MapCssErrorKind::TagNumericValueExpected,
         );
-        parse_all_and_expect_remaining(BasicSelector::parse, "way node", " node");
-        parse_all_and_expect_remaining(
-            BasicSelector::parse,
+        expect_remaining(BasicSelector::parse(), "way node", " node");
+        expect_remaining(
+            BasicSelector::parse(),
             "relation [tag] way [tag]",
             " way [tag]",
         );
-        parse_all_and_expect_remaining(BasicSelector::parse, "area[k=v] {}", " {}");
+        expect_remaining(BasicSelector::parse(), "area[k=v] {}", " {}");
     }
 
     #[test]
     fn selector_chain_parsing() {
-        parse_all_and_expect(
-            SelectorChain::parse,
+        expect_ok(
+            SelectorChain::parse(),
             "node",
-            SelectorChain::new(vec![BasicSelector::new(ObjectType::Node, vec![])]),
+            SelectorChain::new(vec![BasicSelector::new(ObjectType::Node, vec![], vec![])]),
         );
-        parse_all_and_expect(
-            SelectorChain::parse,
+        expect_ok(
+            SelectorChain::parse(),
             "way node [tag]",
             SelectorChain::new(vec![
-                BasicSelector::new(ObjectType::Way, vec![]),
-                BasicSelector::new(ObjectType::Node, vec![Test::Set(TagKey("tag".into()))]),
+                BasicSelector::new(ObjectType::Way, vec![], vec![]),
+                BasicSelector::new(
+                    ObjectType::Node,
+                    vec![TagTest {
+                        tag_key: RawTagKey("tag".into()),
+                        operation: TagTestOperation::Set,
+                    }],
+                    vec![],
+                ),
             ]),
         );
-        parse_all_and_expect(
-            SelectorChain::parse,
-            "relation[k1]way[k2][k3]node[k4]",
+        expect_ok(
+            SelectorChain::parse(),
+            "relation[k1] way[k2][k3] node[k4]",
             SelectorChain::new(vec![
-                BasicSelector::new(ObjectType::Relation, vec![Test::Set(TagKey("k1".into()))]),
+                BasicSelector::new(
+                    ObjectType::Relation,
+                    vec![TagTest {
+                        tag_key: RawTagKey("k1".into()),
+                        operation: TagTestOperation::Set,
+                    }],
+                    vec![],
+                ),
                 BasicSelector::new(
                     ObjectType::Way,
                     vec![
-                        Test::Set(TagKey("k2".into())),
-                        Test::Set(TagKey("k3".into())),
+                        TagTest {
+                            tag_key: RawTagKey("k2".into()),
+                            operation: TagTestOperation::Set,
+                        },
+                        TagTest {
+                            tag_key: RawTagKey("k3".into()),
+                            operation: TagTestOperation::Set,
+                        },
                     ],
+                    vec![],
                 ),
-                BasicSelector::new(ObjectType::Node, vec![Test::Set(TagKey("k4".into()))]),
+                BasicSelector::new(
+                    ObjectType::Node,
+                    vec![TagTest {
+                        tag_key: RawTagKey("k4".into()),
+                        operation: TagTestOperation::Set,
+                    }],
+                    vec![],
+                ),
             ]),
         );
-        parse_all_and_expect(
-            SelectorChain::parse,
-            "*[k1]*",
+        expect_ok(
+            SelectorChain::parse(),
+            "*[k1] *",
             SelectorChain::new(vec![
-                BasicSelector::new(ObjectType::Any, vec![Test::Set(TagKey("k1".into()))]),
-                BasicSelector::new(ObjectType::Any, vec![]),
+                BasicSelector::new(
+                    ObjectType::Any,
+                    vec![TagTest {
+                        tag_key: RawTagKey("k1".into()),
+                        operation: TagTestOperation::Set,
+                    }],
+                    vec![],
+                ),
+                BasicSelector::new(ObjectType::Any, vec![], vec![]),
             ]),
         );
-        parse_all_and_expect_error(
-            SelectorChain::parse,
-            "node something",
-            MapCssErrorKind::ObjectTypeExpected,
-        );
+        expect_remaining(SelectorChain::parse(), "node something", " something");
     }
 
     #[test]
     fn selector_alternatives_parsing() {
-        parse_all_and_expect(
-            SelectorAlternatives::parse,
+        expect_ok(
+            SelectorAlternatives::parse(),
             "node",
             SelectorAlternatives::new(vec![SelectorChain::new(vec![BasicSelector::new(
                 ObjectType::Node,
                 vec![],
+                vec![],
             )])]),
         );
-        parse_all_and_expect(
-            SelectorAlternatives::parse,
+        expect_ok(
+            SelectorAlternatives::parse(),
             "node, way",
             SelectorAlternatives::new(vec![
-                SelectorChain::new(vec![BasicSelector::new(ObjectType::Node, vec![])]),
-                SelectorChain::new(vec![BasicSelector::new(ObjectType::Way, vec![])]),
+                SelectorChain::new(vec![BasicSelector::new(ObjectType::Node, vec![], vec![])]),
+                SelectorChain::new(vec![BasicSelector::new(ObjectType::Way, vec![], vec![])]),
             ]),
         );
-        parse_all_and_expect(
-            SelectorAlternatives::parse,
+        expect_ok(
+            SelectorAlternatives::parse(),
             "way[k1] node, way[k2], node",
             SelectorAlternatives::new(vec![
                 SelectorChain::new(vec![
-                    BasicSelector::new(ObjectType::Way, vec![Test::Set(TagKey("k1".into()))]),
-                    BasicSelector::new(ObjectType::Node, vec![]),
+                    BasicSelector::new(
+                        ObjectType::Way,
+                        vec![TagTest {
+                            tag_key: RawTagKey("k1".into()),
+                            operation: TagTestOperation::Set,
+                        }],
+                        vec![],
+                    ),
+                    BasicSelector::new(ObjectType::Node, vec![], vec![]),
                 ]),
                 SelectorChain::new(vec![BasicSelector::new(
                     ObjectType::Way,
-                    vec![Test::Set(TagKey("k2".into()))],
+                    vec![TagTest {
+                        tag_key: RawTagKey("k2".into()),
+                        operation: TagTestOperation::Set,
+                    }],
+                    vec![],
                 )]),
-                SelectorChain::new(vec![BasicSelector::new(ObjectType::Node, vec![])]),
+                SelectorChain::new(vec![BasicSelector::new(ObjectType::Node, vec![], vec![])]),
             ]),
         );
-        parse_all_and_expect_error(
-            SelectorAlternatives::parse,
+        expect_error(
+            SelectorAlternatives::parse(),
             "something",
             MapCssErrorKind::ObjectTypeExpected,
         );
     }
-}*/
+}
