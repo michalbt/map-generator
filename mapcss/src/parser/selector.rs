@@ -344,6 +344,7 @@ mod tests {
             "/\\d{4}-\\d{2}-\\d{2}/",
             Regex::new("\\d{4}-\\d{2}-\\d{2}").unwrap(),
         );
+        expect_error(Regex::parse(), "//", MapCssErrorKind::RegexExpected);
         expect_error(Regex::parse(), "\"abc\"", MapCssErrorKind::RegexExpected);
         expect_error(Regex::parse(), "abc", MapCssErrorKind::RegexExpected);
         expect_error(Regex::parse(), "/(/", MapCssErrorKind::InvalidRegex);

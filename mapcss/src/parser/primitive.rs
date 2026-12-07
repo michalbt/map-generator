@@ -6,7 +6,7 @@ use nom::{
     bytes::complete::{is_not, tag},
     character::complete::{alpha1, alphanumeric1, char, digit1, none_of},
     combinator::{all_consuming, cut, opt, peek, recognize, value},
-    multi::{many0, many0_count},
+    multi::{many0, many0_count, many1},
     number::complete::float as nom_float,
     sequence::delimited,
 };
@@ -78,7 +78,7 @@ fn regex_component(input: Input<'_>) -> MapCssResult<'_, &str> {
 pub(crate) fn regex(input: Input) -> MapCssResult<String> {
     delimited(
         char('/'),
-        many0(regex_component),
+        many1(regex_component), // empty regex is not accepted as it would be "//", which is a comment
         cut(char('/').with_error(MapCssErrorKind::UnclosedRegex)),
     )
     .map(|v| v.join(""))
