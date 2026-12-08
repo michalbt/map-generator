@@ -44,3 +44,28 @@ pub(crate) fn whitespace0(input: Input) -> MapCssResult<()> {
 pub(crate) fn whitespace1(input: Input) -> MapCssResult<()> {
     value((), many1_count(whitespace_component)).parse(input)
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::parser::test_helpers::*;
+
+    use super::*;
+
+    #[test]
+    fn whitespace_and_comment_parsing() {
+        expect_ok(whitespace0, "", ());
+        expect_ok(whitespace0, "  ", ());
+        expect_ok(whitespace0, " \n\r\r\t", ());
+        expect_ok(whitespace0, " /* hello! \n */\t", ());
+        expect_ok(whitespace0, "// hi\n", ());
+        expect_ok(whitespace0, "// hi", ());
+        expect_remaining(whitespace0, "// hi hi \n\r\t a", "a");
+        expect_remaining(whitespace0, "/* // */// /*\n x", "x");
+        expect_nom_error(whitespace1, "");
+        expect_error(
+            whitespace0,
+            "/* a \n",
+            MapCssErrorKind::UnclosedMultilineComment,
+        );
+    }
+}

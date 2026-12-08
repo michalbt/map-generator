@@ -65,7 +65,8 @@ impl Parse for SelectorChain<RawTagKey, RawRelationRole> {
 
 impl Parse for SelectorAlternatives<RawTagKey, RawRelationRole> {
     fn parse<'a>() -> impl MapCssParser<'a, Self> {
-        comma_separated1(SelectorChain::parse()).map(SelectorAlternatives::new)
+        comma_separated1(SelectorChain::parse(), SelectorChain::parse())
+            .map(SelectorAlternatives::new)
     }
 }
 

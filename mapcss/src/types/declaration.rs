@@ -29,6 +29,7 @@ macro_rules! typed_declaration_properties {
     };
 }
 
+// Order is important: property names must come before their prefixes (e.g. "text-color" before "text")
 typed_declaration_properties!(
     ("fill-color", FillColor, Color),
     ("fill-opacity", FillOpacity, Float),
@@ -53,9 +54,9 @@ typed_declaration_properties!(
     ("font-variant", FontVariant, FontVariant),
     ("text-decoration", TextDecoration, TextDecoration),
     ("text-transform", TextTransform, TextTransform),
-    ("text", Text, TTagKey),
     ("text-color", TextColor, Color),
     ("text-opacity", TextOpacity, Float),
     ("text-position", TextPosition, TextPosition),
     ("text-offset", TextOffset, Float),
+    ("text", Text, TTagKey),
 );

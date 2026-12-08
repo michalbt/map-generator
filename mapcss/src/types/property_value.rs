@@ -19,6 +19,16 @@ pub(crate) struct Color {
     pub a: f32,
 }
 
+impl Color {
+    pub fn from_rgb(r: u8, g: u8, b: u8) -> Self {
+        Self { r, g, b, a: 1.0 }
+    }
+
+    pub fn from_rgba(r: u8, g: u8, b: u8, a: f32) -> Self {
+        Self { r, g, b, a }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Url(pub String);
 

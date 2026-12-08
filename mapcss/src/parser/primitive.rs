@@ -56,8 +56,8 @@ pub(crate) fn string(input: Input) -> MapCssResult<String> {
 
 pub(crate) fn ident(input: Input<'_>) -> MapCssResult<'_, &str> {
     recognize((
-        alt((alpha1, tag("_"))),
-        many0_count(alt((alphanumeric1, tag("_")))),
+        alt((alpha1, tag("_"), tag("-"))),
+        many0_count(alt((alphanumeric1, tag("_"), tag("-")))),
     ))
     .parse(input)
 }
@@ -103,4 +103,35 @@ pub(crate) fn comma(input: Input) -> MapCssResult<()> {
     value((), (whitespace0, char(','), whitespace0))
         .with_error(MapCssErrorKind::CommaExpected)
         .parse(input)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::parser::test_helpers::*;
+
+    use super::*;
+
+    #[test]
+    fn string_or_ident_parsing() {
+        expect_ok(string, "\"abc\"", "abc".into());
+        expect_ok(string, "'abc'", "abc".into());
+        expect_ok(string, "\"\"", "".into());
+        expect_ok(string, "''", "".into());
+        expect_ok(string, "\"'\"", "'".into());
+        expect_ok(string, "'\"'", "\"".into());
+        expect_ok(string, "\"a\\\"b\"", "a\"b".into());
+        expect_ok(string, "\"a\\\\b\"", "a\\b".into());
+        expect_ok(string, "'a\\'b'", "a'b".into());
+        expect_ok(string, "'a\\\\b'", "a\\b".into());
+        expect_error(string, "\"abc", MapCssErrorKind::UnclosedDoubleQuotedString);
+        expect_error(string, "'abc", MapCssErrorKind::UnclosedSingleQuotedString);
+        expect_ok(ident, "abc", "abc");
+        expect_ok(ident, "_123aa", "_123aa");
+        expect_ok(ident, "abc-def", "abc-def");
+        expect_nom_error(ident, "123");
+        expect_nom_error(ident, "");
+        expect_remaining(ident, "abc@def", "@def");
+        expect_ok(string_or_ident, "abc", "abc".into());
+        expect_ok(string_or_ident, "\"abc\"", "abc".into());
+    }
 }

@@ -1,6 +1,10 @@
 use nom::{
-    bytes::complete::tag_no_case, character::complete::char, combinator::cut,
-    multi::separated_list1, sequence::delimited,
+    Parser,
+    bytes::complete::tag_no_case,
+    character::complete::char,
+    combinator::cut,
+    multi::many0,
+    sequence::{delimited, preceded},
 };
 
 use crate::{
@@ -28,7 +32,9 @@ pub(crate) fn function_call<'a, T>(
 }
 
 pub(crate) fn comma_separated1<'a, T>(
-    element: impl MapCssParser<'a, T>,
+    first_element: impl MapCssParser<'a, T>,
+    other_element: impl MapCssParser<'a, T>,
 ) -> impl MapCssParser<'a, Vec<T>> {
-    separated_list1(comma, element)
+    (first_element, many0(preceded(comma, cut(other_element))))
+        .map(|(first, rest)| [first].into_iter().chain(rest.into_iter()).collect())
 }

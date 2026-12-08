@@ -1,9 +1,9 @@
-use std::fmt::Debug;
+use std::{assert_matches, fmt::Debug};
 
 use nom::Finish;
 
 use crate::{
-    error::MapCssErrorKind,
+    error::{MapCssError, MapCssErrorKind},
     parser::{MapCssParser, parse::Input},
 };
 
@@ -30,7 +30,27 @@ pub(crate) fn expect_error<'a, O: Debug + PartialEq>(
     expected_error_kind: MapCssErrorKind,
 ) {
     let result = parser.parse(prepare_input(input)).finish();
-    assert_eq!(result.map_err(|e| e.kind), Err(expected_error_kind));
+    assert_matches!(
+        result,
+        Err(MapCssError {
+            input: _,
+            kind
+        }) if kind == expected_error_kind
+    );
+}
+
+pub(crate) fn expect_nom_error<'a, O: Debug + PartialEq>(
+    mut parser: impl MapCssParser<'a, O>,
+    input: &'a str,
+) {
+    let result = parser.parse(prepare_input(input)).finish();
+    assert_matches!(
+        result,
+        Err(MapCssError {
+            kind: MapCssErrorKind::Nom(_),
+            input: _
+        })
+    );
 }
 
 pub(crate) fn expect_remaining<'a, O: Debug + PartialEq>(
@@ -39,5 +59,5 @@ pub(crate) fn expect_remaining<'a, O: Debug + PartialEq>(
     expected_remaining_input: &'a str,
 ) {
     let result = parser.parse(prepare_input(input));
-    assert_eq!(result.map(|(i, _)| i), Ok(expected_remaining_input));
+    assert_matches!(result, Ok((input, _)) if input == expected_remaining_input);
 }

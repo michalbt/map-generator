@@ -237,6 +237,12 @@ mod tests {
             "123",
             MapCssErrorKind::TagKeyExpected,
         );
+        expect_ok(RawTagKey::parse(), "key", RawTagKey("key".into()));
+        expect_error(
+            RawTagKey::parse(),
+            "role",
+            MapCssErrorKind::InvalidPseudoTagUsage,
+        );
     }
 
     #[test]
@@ -280,6 +286,8 @@ mod tests {
         expect_error(Regex::parse(), "\"abc\"", MapCssErrorKind::RegexExpected);
         expect_error(Regex::parse(), "abc", MapCssErrorKind::RegexExpected);
         expect_error(Regex::parse(), "/(/", MapCssErrorKind::InvalidRegex);
+        expect_error(Regex::parse(), "//", MapCssErrorKind::RegexExpected);
+        expect_error(Regex::parse(), "/abc", MapCssErrorKind::UnclosedRegex);
     }
 
     #[test]
@@ -442,6 +450,11 @@ mod tests {
             TagOrRoleTest::parse(),
             "[role>2]",
             MapCssErrorKind::InvalidTokenInsideTest,
+        );
+        expect_error(
+            TagOrRoleTest::parse(),
+            "[role=?]",
+            MapCssErrorKind::RelationRoleExpected,
         );
     }
 }
