@@ -1,4 +1,3 @@
-use map_data::{KeyedMapping, RelationRoleKey, TagKey};
 use nom::{IResult, Parser};
 
 use crate::error::{MapCssError, MapCssErrorKind};
@@ -41,16 +40,4 @@ pub(crate) trait Parse {
     fn parse<'a>() -> impl MapCssParser<'a, Self>
     where
         Self: Sized;
-}
-
-#[derive(Debug, Default)]
-pub(crate) struct ParseContext {
-    pub tag_mapping: KeyedMapping<TagKey>,
-    pub relation_role_mapping: KeyedMapping<RelationRoleKey>,
-}
-
-impl ParseContext {
-    pub fn new() -> Self {
-        Default::default()
-    }
 }

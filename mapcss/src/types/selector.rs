@@ -4,7 +4,7 @@ use crate::types::tag_or_role_test::{RoleTest, TagTest};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SelectorAlternatives<TTagKey, TRelationRole> {
-    alternatives: Vec<SelectorChain<TTagKey, TRelationRole>>,
+    pub alternatives: Vec<SelectorChain<TTagKey, TRelationRole>>,
 }
 
 impl<TTagKey, TRelationRole> SelectorAlternatives<TTagKey, TRelationRole> {
@@ -23,7 +23,7 @@ impl SelectorAlternatives<TagKey, RelationRoleKey> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SelectorChain<TTagKey, TRelationRole> {
-    chain: Vec<BasicSelector<TTagKey, TRelationRole>>,
+    pub chain: Vec<BasicSelector<TTagKey, TRelationRole>>,
 }
 
 impl<TTagKey, TRelationRole> SelectorChain<TTagKey, TRelationRole> {
@@ -105,9 +105,9 @@ impl SelectorChain<TagKey, RelationRoleKey> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct BasicSelector<TTagKey, TRelationRole> {
-    object_type: ObjectType,
-    tests: Vec<TagTest<TTagKey>>,
-    role_tests: Vec<RoleTest<TRelationRole>>,
+    pub object_type: ObjectType,
+    pub tests: Vec<TagTest<TTagKey>>,
+    pub role_tests: Vec<RoleTest<TRelationRole>>,
 }
 
 impl<TTagKey, TRelationRole> BasicSelector<TTagKey, TRelationRole> {
