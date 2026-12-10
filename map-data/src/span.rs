@@ -47,19 +47,18 @@ pub enum SpanCreationError {
     MismatchedCorners,
 }
 
-// TODO: tests for new projection code
-/*#[cfg(test)]
+#[cfg(test)]
 mod tests {
+    use std::assert_matches;
+
     use super::*;
     use crate::location::utm_coordinates_are_close;
 
     #[test]
     fn prague_north_east() {
-        let sw_corner = (49.9460, 14.1918);
-        let ne_corner = (50.1787, 14.7209);
-        let span = Span::new(sw_corner, ne_corner).unwrap();
-        assert_eq!(span.utm_zone_number, 33);
-        assert_eq!(span.utm_zone_letter, 'U');
+        let sw_corner = GeodeticLocation::new(49.9460, 14.1918).unwrap();
+        let ne_corner = GeodeticLocation::new(50.1787, 14.7209).unwrap();
+        let span = Span::new(sw_corner, ne_corner, "+proj=utm +zone=33").unwrap();
         assert!(utm_coordinates_are_close(span.y_low, 5532939.813));
         assert!(utm_coordinates_are_close(span.x_low, 442014.147));
         assert!(utm_coordinates_are_close(span.y_high, 5558536.972));
@@ -68,40 +67,31 @@ mod tests {
 
     #[test]
     fn buenos_aires_south_west() {
-        let sw_corner = (-35.0186, -59.2153);
-        let ne_corner = (-34.5346, -58.1501);
-        let span = Span::new(sw_corner, ne_corner).unwrap();
-        assert_eq!(span.utm_zone_number, 21);
-        assert_eq!(span.utm_zone_letter, 'H');
+        let sw_corner = GeodeticLocation::new(-35.0186, -59.2153).unwrap();
+        let ne_corner = GeodeticLocation::new(-34.5346, -58.1501).unwrap();
+        let span = Span::new(sw_corner, ne_corner, "+proj=utm +zone=21 +south").unwrap();
         assert!(utm_coordinates_are_close(span.y_low, 6122651.349));
         assert!(utm_coordinates_are_close(span.x_low, 297878.626));
         assert!(utm_coordinates_are_close(span.y_high, 6177965.495));
         assert!(utm_coordinates_are_close(span.x_high, 394458.174));
     }
 
-    // FIXME: Corners on different sides of the equator do not work correctly
-    /*
     #[test]
     fn cayambe_ecuador_four_zones() {
-        let sw_corner = (-0.0140, -78.0181);
-        let ne_corner = (0.0470, -77.9455);
-        let span = Span::new(sw_corner, ne_corner).unwrap();
-        assert_eq!(span.utm_zone_number, 18);
-        assert_eq!(span.utm_zone_letter, 'N');
-        assert!(utm_coordinates_are_close(span.northing_low, -1549.533));
-        assert!(utm_coordinates_are_close(span.easting_low, 164004.568));
-        assert!(utm_coordinates_are_close(span.northing_high, 5201.831));
-        assert!(utm_coordinates_are_close(span.easting_high, 172094.266));
+        let sw_corner = GeodeticLocation::new(-0.0140, -78.0181).unwrap();
+        let ne_corner = GeodeticLocation::new(0.0470, -77.9455).unwrap();
+        let span = Span::new(sw_corner, ne_corner, "+proj=utm +zone=18").unwrap();
+        assert!(utm_coordinates_are_close(span.y_low, -1549.533));
+        assert!(utm_coordinates_are_close(span.x_low, 164004.568));
+        assert!(utm_coordinates_are_close(span.y_high, 5201.831));
+        assert!(utm_coordinates_are_close(span.x_high, 172094.266));
     }
-    */
 
     #[test]
     fn norway_exception() {
-        let sw_corner = (61.2769, 4.5676);
-        let ne_corner = (61.3390, 4.7955);
-        let span = Span::new(sw_corner, ne_corner).unwrap();
-        assert_eq!(span.utm_zone_number, 32);
-        assert_eq!(span.utm_zone_letter, 'V');
+        let sw_corner = GeodeticLocation::new(61.2769, 4.5676).unwrap();
+        let ne_corner = GeodeticLocation::new(61.3390, 4.7955).unwrap();
+        let span = Span::new(sw_corner, ne_corner, "+proj=utm +zone=32").unwrap();
         assert!(utm_coordinates_are_close(span.y_low, 6801692.808));
         assert!(utm_coordinates_are_close(span.x_low, 262487.212));
         assert!(utm_coordinates_are_close(span.y_high, 6807792.137));
@@ -110,40 +100,26 @@ mod tests {
 
     #[test]
     fn mismatched_corners() {
-        let sw_corner = (49.9460, 14.1918);
-        let ne_corner = (50.1787, 14.7209);
-        assert_eq!(
-            Span::new(ne_corner, sw_corner).unwrap_err(),
-            SpanCreationError::MismatchedCorners
+        let south_lat = 49.9460;
+        let north_lat = 50.1787;
+        let west_lon = 14.1918;
+        let east_lon = 14.7209;
+        let sw_corner = GeodeticLocation::new(south_lat, west_lon).unwrap();
+        let se_corner = GeodeticLocation::new(south_lat, east_lon).unwrap();
+        let nw_corner = GeodeticLocation::new(north_lat, west_lon).unwrap();
+        let ne_corner = GeodeticLocation::new(north_lat, east_lon).unwrap();
+        let proj = "+proj=utm +zone=33";
+        assert_matches!(
+            Span::new(ne_corner, sw_corner, proj),
+            Err(SpanCreationError::MismatchedCorners)
         );
-        assert_eq!(
-            Span::new((sw_corner.0, ne_corner.1), (ne_corner.0, sw_corner.1)).unwrap_err(),
-            SpanCreationError::MismatchedCorners
+        assert_matches!(
+            Span::new(se_corner, nw_corner, proj),
+            Err(SpanCreationError::MismatchedCorners)
         );
-        assert_eq!(
-            Span::new((ne_corner.0, sw_corner.1), (sw_corner.0, ne_corner.1)).unwrap_err(),
-            SpanCreationError::MismatchedCorners
-        );
-    }
-
-    #[test]
-    fn span_too_large() {
-        let sw_corner = (48.4437, 12.0538);
-        let ne_corner = (51.0137, 18.9446);
-        assert_eq!(
-            Span::new(sw_corner, ne_corner).unwrap_err(),
-            SpanCreationError::SpanTooLarge
-        );
-    }
-
-    #[test]
-    fn latitude_outside_range() {
-        let sw_corner = (86.0, -10.0);
-        let ne_corner = (86.5, -9.5);
-        assert_eq!(
-            Span::new(sw_corner, ne_corner).unwrap_err(),
-            SpanCreationError::LatitudeOutsideRange
+        assert_matches!(
+            Span::new(nw_corner, se_corner, proj),
+            Err(SpanCreationError::MismatchedCorners)
         );
     }
 }
-*/

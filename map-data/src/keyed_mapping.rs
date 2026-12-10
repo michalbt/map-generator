@@ -39,8 +39,8 @@ macro_rules! use_keyed_mapping_with_well_known_keys {
                 let mut forward = Vec::new();
                 let mut reverse = HashMap::new();
                 $({
-                    forward.push($key_str.to_string());
                     assert_eq!($order, forward.len());
+                    forward.push($key_str.to_string());
                     reverse.insert($key_str.to_string(), $key_type($order));
                 })*
                 Self { forward, reverse }
@@ -62,8 +62,8 @@ impl<K: KeyedMappingKey> KeyedMapping<K> {
         match self.reverse.get(tag) {
             Some(&tag_key) => tag_key,
             None => {
-                self.forward.push(tag.to_string());
                 let tag_key = K::from_raw(self.forward.len());
+                self.forward.push(tag.to_string());
                 self.reverse.insert(tag.to_string(), tag_key);
                 tag_key
             }
@@ -76,5 +76,30 @@ impl<K: KeyedMappingKey> KeyedMapping<K> {
 
     pub fn get_string(&self, key: K) -> &str {
         &self.forward[key.into_raw()]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    use_keyed_mapping_with_well_known_keys!(TestingKey, (0, "zero", KEY_ZERO), (1, "one", KEY_ONE),);
+
+    #[test]
+    fn keyed_mapping_operations() {
+        let mut mapping = KeyedMapping::<TestingKey>::default();
+        assert_eq!(mapping.get_key("zero"), Some(TestingKey::KEY_ZERO));
+        assert_eq!(mapping.get_key("one"), Some(TestingKey::KEY_ONE));
+        assert_eq!(mapping.get_key("two"), None);
+        assert_eq!(mapping.get_string(TestingKey::KEY_ZERO), "zero");
+        assert_eq!(mapping.get_string(TestingKey::KEY_ONE), "one");
+
+        let key2 = mapping.get_or_insert("two");
+        assert_eq!(key2.0, 2);
+        assert_eq!(mapping.get_key("two"), Some(key2));
+        assert_eq!(mapping.get_string(key2), "two");
+        assert_eq!(mapping.get_or_insert("two"), key2);
+
+        assert_eq!(mapping.get_or_insert("zero"), TestingKey::KEY_ZERO);
     }
 }

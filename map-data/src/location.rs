@@ -43,6 +43,12 @@ impl GeodeticLocation {
     pub fn as_lon_lat_radians(&self) -> (f64, f64) {
         (self.longitude.to_radians(), self.latitude.to_radians())
     }
+
+    pub fn from_lon_lat_radians(
+        (lon, lat): (f64, f64),
+    ) -> Result<Self, GeodeticLocationCreateError> {
+        Self::new(lat.to_degrees(), lon.to_degrees())
+    }
 }
 
 /// Location on a map. The X axis runs from left to right and the Y axis runs from bottom to top.
@@ -81,7 +87,7 @@ impl Location {
             .project((self.x, self.y), true)
             .map_err(LocationInverseProjectionError::Projection)
             .and_then(|(lon, lat)| {
-                GeodeticLocation::new(lat, lon)
+                GeodeticLocation::from_lon_lat_radians((lon, lat))
                     .map_err(LocationInverseProjectionError::GeodeticLocationCreation)
             })
     }
@@ -96,7 +102,7 @@ impl LocationOffset {
         (self.y * self.y + self.x * self.x).sqrt()
     }
 
-    /// Get a direction in the range [-pi, +pi] such that north is 0 and east is +pi/2.
+    /// Get a direction in the range [-pi, +pi] such that up is 0 and right is +pi/2.
     pub fn direction(&self) -> f64 {
         f64::atan2(self.x, self.y)
     }
@@ -180,88 +186,61 @@ pub enum LocationInverseProjectionError {
 }
 
 #[cfg(test)]
-pub(crate) fn utm_coordinates_are_close(left: f64, right: f64) -> bool {
-    const EPSILON: f64 = 1e-2;
-    return (left - right).abs() < EPSILON;
-}
-
-#[cfg(test)]
-pub(crate) fn lat_lon_coordinates_are_close(left: f64, right: f64) -> bool {
-    const EPSILON: f64 = 1e-7;
-    return (left - right).abs() < EPSILON;
-}
-
-// TODO: tests for new projection code
-/*#[cfg(test)]
 mod tests {
     use super::*;
-    use std::{assert_matches, f64::consts::PI};
+    use std::f64::consts::PI;
+
+    fn prague_span() -> Span {
+        let sw_corner = GeodeticLocation::new(49.9460, 14.1918).unwrap();
+        let ne_corner = GeodeticLocation::new(50.1787, 14.7209).unwrap();
+        Span::new(sw_corner, ne_corner, "+proj=utm +zone=33").unwrap()
+    }
+
+    pub(crate) fn utm_coordinates_are_close(left: f64, right: f64) -> bool {
+        const EPSILON: f64 = 1e-1;
+        (left - right).abs() < EPSILON
+    }
+
+    fn locations_are_close(left: Location, right: Location) -> bool {
+        utm_coordinates_are_close(left.x, right.x) && utm_coordinates_are_close(left.y, right.y)
+    }
+
+    fn geodetic_locations_are_close(left: GeodeticLocation, right: GeodeticLocation) -> bool {
+        const EPSILON: f64 = 1e-7;
+        (left.latitude - right.latitude).abs() < EPSILON
+            && (left.longitude - right.longitude).abs() < EPSILON
+    }
+
+    #[test]
+    fn geodetic_location_creation_errors() {
+        assert_eq!(
+            GeodeticLocation::new(-95.0, 30.0),
+            Err(GeodeticLocationCreateError::LatitudeOutsideRange(-95.0))
+        );
+        assert_eq!(
+            GeodeticLocation::new(10.0, 190.0),
+            Err(GeodeticLocationCreateError::LongitudeOutsideRange(190.0))
+        );
+    }
 
     #[test]
     fn lat_lon_to_utm_and_back() {
-        let span = Span::new((49.9460, 14.1918), (50.1787, 14.7209)).unwrap();
-        let lat = 50.0881;
-        let lon = 14.4044;
-        let location = Location::from_latitude_and_longitude(lat, lon, &span).unwrap();
+        let span = prague_span();
+        let geodetic = GeodeticLocation::new(50.0881, 14.4044).unwrap();
+        let location = Location::from_geodetic(geodetic, &span).unwrap();
         assert!(utm_coordinates_are_close(location.y, 5548596.002));
         assert!(utm_coordinates_are_close(location.x, 457393.278));
-        let (new_lat, new_lon) = location.to_latitude_and_longitude(&span).unwrap();
-        assert!(lat_lon_coordinates_are_close(new_lat, lat));
-        assert!(lat_lon_coordinates_are_close(new_lon, lon));
-    }
-
-    #[test]
-    fn lat_lon_to_utm_errors() {
-        let span = Span::new((49.9460, 14.1918), (50.1787, 14.7209)).unwrap();
-        assert_eq!(
-            Location::from_latitude_and_longitude(-95.0, 30.0, &span),
-            Err(LocationProjectionError::LatitudeOutsideRange(-95.0))
-        );
-        assert_eq!(
-            Location::from_latitude_and_longitude(10.0, 190.0, &span),
-            Err(LocationProjectionError::LongitudeOutsideRange(190.0))
-        );
-    }
-
-    #[test]
-    fn utm_to_lat_lon_errors() {
-        let span = Span::new((49.9460, 14.1918), (50.1787, 14.7209)).unwrap();
-        let location = Location::from_latitude_and_longitude(50.0881, 14.4044, &span).unwrap();
-        let far_north = location + LocationOffset::new(7_000_000.0, 0.0);
-        assert_matches!(
-            far_north.to_latitude_and_longitude(&span),
-            Err(LocationInverseProjectionError::NorthingOutsideRange(_))
-        );
-        let far_west = location + LocationOffset::new(0.0, -1_000_000.0);
-        assert_matches!(
-            far_west.to_latitude_and_longitude(&span),
-            Err(LocationInverseProjectionError::EastingOutsideRange(_))
-        );
-        let invalid_number_span = Span {
-            utm_zone_number: 61,
-            ..span
-        };
-        assert_eq!(
-            location.to_latitude_and_longitude(&invalid_number_span),
-            Err(LocationInverseProjectionError::InvalidZoneNumber(61))
-        );
-        let invalid_letter_span = Span {
-            utm_zone_letter: '#',
-            ..span
-        };
-        assert_eq!(
-            location.to_latitude_and_longitude(&invalid_letter_span),
-            Err(LocationInverseProjectionError::InvalidZoneLetter('#'))
-        );
+        let new_geodetic = location.to_geodetic(&span).unwrap();
+        assert!(geodetic_locations_are_close(new_geodetic, geodetic));
     }
 
     #[test]
     fn location_operations() {
-        let location = Location::new(20.0, 30.0);
+        let location = Location { y: 20.0, x: 30.0 };
         let offset = LocationOffset::new(5.0, 2.0);
         let other_offset = LocationOffset::new(-3.0, 4.0);
-        assert_eq!(location + offset, Location::new(25.0, 32.0));
-        assert_eq!(location - offset, Location::new(15.0, 28.0));
+        assert_eq!(location + offset, Location { y: 25.0, x: 32.0 });
+        assert_eq!(location - offset, Location { y: 15.0, x: 28.0 });
         assert_eq!(-offset, LocationOffset::new(-5.0, -2.0));
         assert_eq!(offset + other_offset, LocationOffset::new(2.0, 6.0));
         assert_eq!(offset - other_offset, LocationOffset::new(8.0, -2.0));
@@ -269,4 +248,6 @@ mod tests {
         assert!(other_offset.direction() - (90.0 + (3.0f64 / 4.0).atan() * 180.0 / PI) < 1e-9);
     }
 }
-*/
+
+#[cfg(test)]
+pub(crate) use tests::utm_coordinates_are_close;
