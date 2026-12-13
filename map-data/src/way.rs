@@ -45,8 +45,8 @@ impl Way {
             (Some(first), Some(last)) => {
                 first == last
                     && match self.tags.get(&TagKey::AREA_KEY).map(Deref::deref) {
-                        Some("yes") => true,
-                        Some("no") => false,
+                        Some(AREA_POSITIVE_VALUE) => true,
+                        Some(AREA_NEGATIVE_VALUE) => false,
                         _ => {
                             !self.tags.contains_key(&TagKey::HIGHWAY_KEY)
                                 && !self.tags.contains_key(&TagKey::BARRIER_KEY)

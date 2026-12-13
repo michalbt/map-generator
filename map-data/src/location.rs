@@ -228,8 +228,13 @@ mod tests {
         let span = prague_span();
         let geodetic = GeodeticLocation::new(50.0881, 14.4044).unwrap();
         let location = Location::from_geodetic(geodetic, &span).unwrap();
-        assert!(utm_coordinates_are_close(location.y, 5548596.002));
-        assert!(utm_coordinates_are_close(location.x, 457393.278));
+        assert!(locations_are_close(
+            location,
+            Location {
+                x: 457393.278,
+                y: 5548596.002
+            }
+        ));
         let new_geodetic = location.to_geodetic(&span).unwrap();
         assert!(geodetic_locations_are_close(new_geodetic, geodetic));
     }

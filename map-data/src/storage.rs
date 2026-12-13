@@ -39,6 +39,26 @@ impl Storage {
         }
     }
 
+    pub fn span(&self) -> &Span {
+        &self.map_span
+    }
+
+    pub fn get_tag_string(&self, tag_key: TagKey) -> &str {
+        self.tag_mapping.get_string(tag_key)
+    }
+
+    pub fn get_tag_key(&self, string: &str) -> Option<TagKey> {
+        self.tag_mapping.get_key(string)
+    }
+
+    pub fn get_relation_role_string(&self, relation_role_key: RelationRoleKey) -> &str {
+        self.relation_role_mapping.get_string(relation_role_key)
+    }
+
+    pub fn get_relation_role_key(&self, string: &str) -> Option<RelationRoleKey> {
+        self.relation_role_mapping.get_key(string)
+    }
+
     pub fn contains_node(&self, key: NodeKey) -> bool {
         self.nodes.contains_key(key)
     }
@@ -259,20 +279,19 @@ impl ObjectDeleteError {
     }
 }
 
-// TODO: tests for new projection code
-/*#[cfg(test)]
+#[cfg(test)]
 mod tests {
     use std::fmt::Debug;
 
-    use crate::area::RingRole;
+    use crate::location::GeodeticLocation;
 
     use super::*;
 
     fn create_storage() -> Storage {
-        Storage::new(
-            Span::new((49.9460, 14.1918), (50.1787, 14.7209)).unwrap(),
-            TagMapping::new(),
-        )
+        let sw_corner = GeodeticLocation::new(49.9460, 14.1918).unwrap();
+        let ne_corner = GeodeticLocation::new(50.1787, 14.7209).unwrap();
+        let span = Span::new(sw_corner, ne_corner, "+proj=utm +zone=33").unwrap();
+        Storage::new(span, Default::default(), Default::default())
     }
 
     fn assert_same_elements<T: PartialEq + Debug>(left: &[T], right: &[T]) {
@@ -293,7 +312,10 @@ mod tests {
         let mut storage = create_storage();
         const NODE_COUNT: usize = 4;
         let node_locations = (0..4)
-            .map(|i| Location::new(111111.0 * i as f64, 222222.0 * i as f64))
+            .map(|i| Location {
+                x: 111111.0 * i as f64,
+                y: 222222.0 * i as f64,
+            })
             .collect::<Vec<_>>();
         let node_keys = node_locations
             .iter()
@@ -350,33 +372,11 @@ mod tests {
         );
         assert_same_elements(storage[node_keys[3]].containing_ways(), &[way1_key]);
 
-        let area = Area::new(
-            Some(20),
-            AreaSource::None,
-            vec![Ring::new_inner(vec![way0_key, way1_key])],
-        );
-        let area_key = storage.insert_area(area);
-        assert!(storage.contains_area(area_key));
-
-        storage.remove_ring_from_area(area_key, 0);
-        storage.add_ring_to_area(area_key, Ring::new_outer(vec![way0_key, way1_key]));
-        assert_same_elements(
-            storage[area_key].rings(),
-            &[Ring {
-                role: RingRole::Outer,
-                ways: vec![way0_key, way1_key],
-            }],
-        );
-
-        assert_same_elements(storage[way0_key].formed_areas(), &[area_key]);
-        assert_same_elements(storage[way1_key].formed_areas(), &[area_key]);
-
         let relation = Relation::new(
             Some(30),
             vec![
-                RelationMember::new(node_keys[0], Some("first".into())),
+                RelationMember::new(node_keys[0], Some(RelationRoleKey::OUTER_KEY)),
                 RelationMember::new(way0_key, None),
-                RelationMember::new(area_key, Some("area".into())),
             ],
         );
         let relation_key = storage.insert_relation(relation);
@@ -384,12 +384,12 @@ mod tests {
 
         storage.insert_member_to_relation(
             relation_key,
-            RelationMember::new(area_key, Some("also area".into())),
+            RelationMember::new(way0_key, Some(RelationRoleKey::INNER_KEY)),
             1,
         );
         storage.append_member_to_relation(
             relation_key,
-            RelationMember::new(relation_key, Some("itself".into())),
+            RelationMember::new(relation_key, Some(RelationRoleKey::EMPTY_ROLE_KEY)),
         );
         storage.remove_member_from_relation(relation_key, 0);
 
@@ -397,28 +397,23 @@ mod tests {
             storage[relation_key].members(),
             &[
                 RelationMember {
-                    object: ObjectKey::Area(area_key),
-                    role: Some("also area".into()),
+                    object: ObjectKey::Way(way0_key),
+                    role: Some(RelationRoleKey::INNER_KEY),
                 },
                 RelationMember {
                     object: ObjectKey::Way(way0_key),
                     role: None,
                 },
                 RelationMember {
-                    object: ObjectKey::Area(area_key),
-                    role: Some("area".into()),
-                },
-                RelationMember {
                     object: ObjectKey::Relation(relation_key),
-                    role: Some("itself".into()),
+                    role: Some(RelationRoleKey::EMPTY_ROLE_KEY),
                 },
             ],
         );
 
         assert_same_elements(storage[node_keys[0]].containing_relations(), &[]);
-        assert_same_elements(storage[way0_key].containing_relations(), &[relation_key]);
         assert_same_elements(
-            storage[area_key].containing_relations(),
+            storage[way0_key].containing_relations(),
             &[relation_key, relation_key],
         );
         assert_same_elements(
@@ -430,9 +425,14 @@ mod tests {
     #[test]
     fn object_iteration() {
         let mut storage = create_storage();
-        let node_key = storage.insert_node(Node::new(Some(1), Location::new(12345.0, 67890.0)));
+        let node_key = storage.insert_node(Node::new(
+            Some(1),
+            Location {
+                x: 12345.0,
+                y: 67890.0,
+            },
+        ));
         let way_key = storage.insert_way(Way::new(Some(2), vec![]));
-        let area_key = storage.insert_area(Area::new(Some(3), AreaSource::None, vec![]));
         let relation_key = storage.insert_relation(Relation::new(Some(4), vec![]));
 
         assert_same_elements(
@@ -442,10 +442,6 @@ mod tests {
         assert_same_elements(
             &storage.iter_ways().collect::<Vec<_>>(),
             &[(way_key, &storage[way_key])],
-        );
-        assert_same_elements(
-            &storage.iter_areas().collect::<Vec<_>>(),
-            &[(area_key, &storage[area_key])],
         );
         assert_same_elements(
             &storage.iter_relations().collect::<Vec<_>>(),
@@ -459,7 +455,6 @@ mod tests {
             &[
                 (ObjectKey::Node(node_key), Some(1)),
                 (ObjectKey::Way(way_key), Some(2)),
-                (ObjectKey::Area(area_key), Some(3)),
                 (ObjectKey::Relation(relation_key), Some(4)),
             ],
         );
@@ -468,7 +463,13 @@ mod tests {
     #[test]
     fn object_deletion() {
         let mut storage = create_storage();
-        let node_key = storage.insert_node(Node::new(Some(0), Location::new(12345.0, 67890.0)));
+        let node_key = storage.insert_node(Node::new(
+            Some(0),
+            Location {
+                x: 12345.0,
+                y: 67890.0,
+            },
+        ));
         let way_key = storage.insert_way(Way::new(Some(1), vec![node_key]));
         assert_eq!(
             storage.delete_node(node_key),
@@ -489,10 +490,9 @@ mod tests {
     #[should_panic(expected = "invalid SlotMap key used")]
     fn deleted_key_access() {
         let mut storage = create_storage();
-        let node_key = storage.create_node(Location::new(111.0, 222.0));
+        let node_key = storage.create_node(Location { x: 111.0, y: 222.0 });
         assert!(storage.delete_node(node_key).is_ok());
-        storage.create_node(Location::new(333.0, 444.0));
+        storage.create_node(Location { x: 333.0, y: 444.0 });
         let _ = storage[node_key];
     }
 }
-*/
