@@ -36,5 +36,5 @@ pub(crate) fn comma_separated1<'a, T>(
     other_element: impl MapCssParser<'a, T>,
 ) -> impl MapCssParser<'a, Vec<T>> {
     (first_element, many0(preceded(comma, cut(other_element))))
-        .map(|(first, rest)| [first].into_iter().chain(rest.into_iter()).collect())
+        .map(|(first, rest)| [first].into_iter().chain(rest).collect())
 }
