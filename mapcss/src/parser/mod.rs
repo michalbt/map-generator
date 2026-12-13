@@ -1,5 +1,6 @@
 mod combinator;
 mod declaration;
+mod full;
 mod parse;
 mod primitive;
 mod property_value;
@@ -11,4 +12,5 @@ mod test_helpers;
 mod whitespace;
 
 pub(crate) use declaration::typed_declaration;
+pub use full::parse_mapcss_stylesheet;
 pub(crate) use parse::{MapCssParser, Parse};

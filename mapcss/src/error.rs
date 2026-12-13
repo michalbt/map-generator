@@ -53,7 +53,7 @@ pub enum MapCssErrorKind {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct MapCssError<I> {
+pub struct MapCssError<I> {
     pub input: I,
     pub kind: MapCssErrorKind,
 }

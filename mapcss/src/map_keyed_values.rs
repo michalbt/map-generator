@@ -1,12 +1,14 @@
 use map_data::{KeyedMapping, RelationRoleKey, TagKey};
 
 use crate::types::{
+    declaration::Declaration,
     selector::{BasicSelector, SelectorAlternatives, SelectorChain},
+    stylesheet::{Rule, Stylesheet},
     tag_or_role_test::{RawRelationRole, RawTagKey, RoleTest, TagTest},
 };
 
 #[derive(Debug, Default)]
-pub(crate) struct KeyedMappings {
+pub struct KeyedMappings {
     pub tag_mapping: KeyedMapping<TagKey>,
     pub relation_role_mapping: KeyedMapping<RelationRoleKey>,
 }
@@ -104,5 +106,42 @@ impl MapKeyedValues for SelectorAlternatives<RawTagKey, RawRelationRole> {
                 .map(|s| s.map_keyed_values(mappings))
                 .collect(),
         )
+    }
+}
+
+impl MapKeyedValues for Declaration<RawTagKey> {
+    type Output = Declaration<TagKey>;
+
+    fn map_keyed_values(self, mappings: &mut KeyedMappings) -> Self::Output {
+        self.map_tag_key(|t| t.map_keyed_values(mappings))
+    }
+}
+
+impl MapKeyedValues for Rule<RawTagKey, RawRelationRole> {
+    type Output = Rule<TagKey, RelationRoleKey>;
+
+    fn map_keyed_values(self, mappings: &mut KeyedMappings) -> Self::Output {
+        Rule {
+            selector: self.selector.map_keyed_values(mappings),
+            declarations: self
+                .declarations
+                .into_iter()
+                .map(|d| d.map_keyed_values(mappings))
+                .collect(),
+        }
+    }
+}
+
+impl MapKeyedValues for Stylesheet<RawTagKey, RawRelationRole> {
+    type Output = Stylesheet<TagKey, RelationRoleKey>;
+
+    fn map_keyed_values(self, mappings: &mut KeyedMappings) -> Self::Output {
+        Stylesheet {
+            rules: self
+                .rules
+                .into_iter()
+                .map(|r| r.map_keyed_values(mappings))
+                .collect(),
+        }
     }
 }

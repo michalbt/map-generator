@@ -9,7 +9,7 @@ use crate::{
 use nom::{Parser, branch::alt};
 
 macro_rules! typed_declaration_properties {
-    ($(($name:literal, $enum_key:ident, $type:ident)),* $(,)?) => {
+    ($(($name:literal, $enum_key:ident, $type:ident $(, $is_generic:literal)?)),* $(,)?) => {
         #[derive(Clone, Debug, PartialEq)]
         pub(crate) enum Declaration<TTagKey> {
             $(
@@ -26,6 +26,28 @@ macro_rules! typed_declaration_properties {
                 ])
             }
         }
+
+        impl<TTagKey> Declaration<TTagKey> {
+            pub fn map_tag_key<TTargetTagKey>(
+                self,
+                mapping: impl FnOnce(TTagKey) -> TTargetTagKey
+            ) -> Declaration<TTargetTagKey> {
+                match self {
+                    $(
+                        Self::$enum_key(val) => match_arm!($enum_key, mapping, val $(, $is_generic)?),
+                    )*
+                }
+            }
+        }
+    };
+}
+
+macro_rules! match_arm {
+    ($enum_key:ident, $mapping:ident, $value:ident, $anything:literal) => {
+        Declaration::$enum_key($mapping($value))
+    };
+    ($enum_key:ident, $mapping:ident, $value:ident) => {
+        Declaration::$enum_key($value)
     };
 }
 
@@ -58,5 +80,5 @@ typed_declaration_properties!(
     ("text-opacity", TextOpacity, Float),
     ("text-position", TextPosition, TextPosition),
     ("text-offset", TextOffset, Float),
-    ("text", Text, TTagKey),
+    ("text", Text, TTagKey, true),
 );
