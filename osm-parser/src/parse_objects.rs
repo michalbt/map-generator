@@ -1,10 +1,10 @@
-use std::{collections::HashMap, path::Path};
+use std::{collections::HashMap, fs::File, io::Read, path::Path};
 
 use map_data::{
     GeodeticLocation, KeyedMappings, Location, Node, NodeKey, Object, ObjectKey, Relation,
     RelationKey, RelationMember, Span, Storage, Way, WayKey,
 };
-use osmio::{OSMObjBase, OSMObjectType, OSMReader, xml::from_filename_uncompressed};
+use osmio::{OSMObjBase, OSMObjectType, OSMReader, xml::XMLReader};
 
 use crate::osm_parse_error::OsmParseError;
 
@@ -113,12 +113,12 @@ fn add_relation_members(
     Ok(())
 }
 
-pub fn parse_objects(
-    path: impl AsRef<Path>,
+fn parse_objects(
+    file_reader: impl Read,
     map_span: Span,
     keyed_mappings: KeyedMappings,
 ) -> Result<Storage, OsmParseError> {
-    let mut reader = from_filename_uncompressed(path).map_err(OsmParseError::File)?;
+    let mut reader = XMLReader::new(file_reader);
     let mut storage = Storage::new(
         map_span,
         keyed_mappings.tag_mapping,
@@ -129,7 +129,7 @@ pub fn parse_objects(
     for node in reader.nodes() {
         let node_key = parse_node(&node, &mut storage)?;
         let insert_result = node_map.insert(node.id(), node_key);
-        if insert_result.is_none() {
+        if insert_result.is_some() {
             return Err(OsmParseError::DuplicateNodeId(node.id()));
         }
     }
@@ -138,7 +138,7 @@ pub fn parse_objects(
     for way in reader.ways() {
         let way_key = parse_way(&way, &mut storage, &node_map)?;
         let insert_result = way_map.insert(way.id(), way_key);
-        if insert_result.is_none() {
+        if insert_result.is_some() {
             return Err(OsmParseError::DuplicateWayId(way.id()));
         }
     }
@@ -150,7 +150,7 @@ pub fn parse_objects(
     for relation in &relations {
         let relation_key = parse_relation_without_members(relation, &mut storage)?;
         let insert_result = relation_map.insert(relation.id(), relation_key);
-        if insert_result.is_none() {
+        if insert_result.is_some() {
             return Err(OsmParseError::DuplicateRelationId(relation.id()));
         }
     }
@@ -159,4 +159,59 @@ pub fn parse_objects(
     }
 
     Ok(storage)
+}
+
+pub fn parse_osm_xml_file(
+    path: impl AsRef<Path>,
+    map_span: Span,
+    keyed_mappings: KeyedMappings,
+) -> Result<Storage, OsmParseError> {
+    let file_reader = File::open(path).map_err(OsmParseError::File)?;
+    parse_objects(file_reader, map_span, keyed_mappings)
+}
+
+// TODO:
+// .nodes() on OSMReader iterates through all objects, keeping only nodes and discarding others.
+// Fix by iterating through all objects, inserting them (with tags), then iterating again and
+// adding nodes to ways and members to relations.
+#[cfg(test)]
+mod tests {
+    use map_data::{KeyedMapping, RelationRoleKey, TagKey};
+
+    use super::*;
+
+    #[test]
+    fn wiki_example() {
+        let xml: &[u8] = include_bytes!("test_examples/wiki.xml");
+        let span = Span::new(
+            GeodeticLocation::new(54.0889580, 12.2487570).unwrap(),
+            GeodeticLocation::new(54.0913900, 12.2524800).unwrap(),
+            "+proj=utm +zone=33",
+        )
+        .unwrap();
+        let mut tag_mapping = KeyedMapping::<TagKey>::new();
+        let name_tag = tag_mapping.get_or_insert("name");
+        let network_tag = tag_mapping.get_or_insert("network");
+        tag_mapping.get_or_insert("unused");
+        let relation_role_mapping = KeyedMapping::<RelationRoleKey>::new();
+        let keyed_mappings = KeyedMappings {
+            tag_mapping,
+            relation_role_mapping,
+        };
+        let storage = parse_objects(xml, span, keyed_mappings).unwrap();
+
+        let nodes = storage.iter_nodes().collect::<Vec<_>>();
+        assert_eq!(nodes.len(), 4);
+        let traffic_sign = nodes
+            .iter()
+            .find(|n| n.1.osm_id() == Some(1831881213))
+            .unwrap()
+            .1;
+        assert_eq!(traffic_sign.get_tag(name_tag), Some("Neu Broderstorf"));
+
+        let ways = storage.iter_ways().collect::<Vec<_>>();
+        assert_eq!(ways.len(), 1);
+        let way = ways[0].1;
+        assert_eq!(way.nodes().len(), 3);
+    }
 }

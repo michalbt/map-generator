@@ -2,7 +2,7 @@ use map_data::{GeodeticLocationCreateError, LocationProjectionError};
 
 #[derive(Debug)]
 pub enum OsmParseError {
-    File(anyhow::Error),
+    File(std::io::Error),
     NodeLatLonUnset {
         node_id: i64,
     },
