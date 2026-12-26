@@ -57,6 +57,8 @@ macro_rules! use_keyed_mapping_with_well_known_keys {
 
 pub(crate) use use_keyed_mapping_with_well_known_keys;
 
+use crate::{RelationRoleKey, TagKey};
+
 impl<K: KeyedMappingKey> KeyedMapping<K> {
     pub fn get_or_insert(&mut self, tag: &str) -> K {
         match self.reverse.get(tag) {
@@ -76,6 +78,18 @@ impl<K: KeyedMappingKey> KeyedMapping<K> {
 
     pub fn get_string(&self, key: K) -> &str {
         &self.forward[key.into_raw()]
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct KeyedMappings {
+    pub tag_mapping: KeyedMapping<TagKey>,
+    pub relation_role_mapping: KeyedMapping<RelationRoleKey>,
+}
+
+impl KeyedMappings {
+    pub fn new() -> Self {
+        Default::default()
     }
 }
 

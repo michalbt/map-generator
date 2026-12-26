@@ -1,4 +1,4 @@
-use map_data::{KeyedMapping, RelationRoleKey, TagKey};
+use map_data::{KeyedMappings, RelationRoleKey, TagKey};
 
 use crate::types::{
     declaration::Declaration,
@@ -6,18 +6,6 @@ use crate::types::{
     stylesheet::{Rule, Stylesheet},
     tag_or_role_test::{RawRelationRole, RawTagKey, RoleTest, TagTest},
 };
-
-#[derive(Debug, Default)]
-pub struct KeyedMappings {
-    pub tag_mapping: KeyedMapping<TagKey>,
-    pub relation_role_mapping: KeyedMapping<RelationRoleKey>,
-}
-
-impl KeyedMappings {
-    pub fn new() -> Self {
-        Default::default()
-    }
-}
 
 pub(crate) trait MapKeyedValues {
     type Output;

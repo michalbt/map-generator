@@ -1,10 +1,8 @@
-use map_data::{RelationRoleKey, TagKey};
+use map_data::{KeyedMappings, RelationRoleKey, TagKey};
 use nom::{Finish, Parser, combinator::all_consuming};
 
 use crate::{
-    error::MapCssError,
-    map_keyed_values::{KeyedMappings, MapKeyedValues},
-    parser::parse::Parse,
+    error::MapCssError, map_keyed_values::MapKeyedValues, parser::parse::Parse,
     types::stylesheet::Stylesheet,
 };
 

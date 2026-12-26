@@ -6,6 +6,5 @@ mod parser;
 mod types;
 
 pub use crate::error::{MapCssError, MapCssErrorKind};
-pub use crate::map_keyed_values::KeyedMappings;
 pub use crate::parser::parse_mapcss_stylesheet;
 pub use crate::types::stylesheet::Stylesheet;
