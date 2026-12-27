@@ -16,10 +16,9 @@
   <tag k="name" v="Pastower Straße"/>
  </way>
  <relation id="56688" user="kmvar" uid="56190" visible="true" version="28" changeset="6947637" timestamp="2011-01-12T14:23:49Z">
-  <member type="node" ref="294942404" role=""/>
-  <member type="node" ref="364933006" role=""/>
-  <member type="way" ref="4579143" role=""/>
-  <member type="node" ref="249673494" role=""/>
+  <member type="way" ref="26659127" role="some_role"/>
+  <member type="relation" ref="56688" role="unknown_role"/>
+  <member type="node" ref="298884269" role=""/>
   <tag k="name" v="Küstenbus Linie 123"/>
   <tag k="network" v="VVW"/>
   <tag k="operator" v="Regionalverkehr Küste"/>

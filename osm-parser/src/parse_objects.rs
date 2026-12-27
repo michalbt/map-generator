@@ -4,7 +4,7 @@ use map_data::{
     GeodeticLocation, KeyedMappings, Location, Node, NodeKey, Object, ObjectKey, Relation,
     RelationKey, RelationMember, Span, Storage, Way, WayKey,
 };
-use osmio::{OSMObjBase, OSMObjectType, OSMReader, xml::XMLReader};
+use osmio::{OSMObjBase, OSMObjectType, OSMReader, obj_types::StringOSMObj, xml::XMLReader};
 
 use crate::osm_parse_error::OsmParseError;
 
@@ -20,7 +20,7 @@ fn add_tags<'a>(
     }
 }
 
-fn parse_node(
+fn insert_node(
     osm_node: &impl osmio::Node,
     storage: &mut Storage,
 ) -> Result<NodeKey, OsmParseError> {
@@ -38,29 +38,15 @@ fn parse_node(
     Ok(node_key)
 }
 
-fn parse_way(
-    osm_way: &impl osmio::Way,
-    storage: &mut Storage,
-    node_map: &HashMap<i64, NodeKey>,
-) -> Result<WayKey, OsmParseError> {
+fn insert_way(osm_way: &impl osmio::Way, storage: &mut Storage) -> Result<WayKey, OsmParseError> {
     let way_id = osm_way.id();
-    let nodes = osm_way
-        .nodes()
-        .iter()
-        .map(|&node_id| {
-            node_map
-                .get(&node_id)
-                .copied()
-                .ok_or(OsmParseError::UnknownWayNode { way_id, node_id })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut way = Way::new(Some(way_id), nodes);
+    let mut way = Way::new(Some(way_id), vec![]);
     add_tags(&mut way, storage, osm_way.tags());
     let way_key = storage.insert_way(way);
     Ok(way_key)
 }
 
-fn parse_relation_without_members(
+fn insert_relation(
     osm_relation: &impl osmio::Relation,
     storage: &mut Storage,
 ) -> Result<RelationKey, OsmParseError> {
@@ -69,6 +55,26 @@ fn parse_relation_without_members(
     add_tags(&mut relation, storage, osm_relation.tags());
     let relation_key = storage.insert_relation(relation);
     Ok(relation_key)
+}
+
+fn add_way_nodes(
+    osm_way: &impl osmio::Way,
+    storage: &mut Storage,
+    node_map: &HashMap<i64, NodeKey>,
+    way_map: &HashMap<i64, WayKey>,
+) -> Result<(), OsmParseError> {
+    let way_id = osm_way.id();
+    let way_key = *way_map
+        .get(&way_id)
+        .expect("all ways should have their record in way_map");
+    for &node_id in osm_way.nodes() {
+        let node_key = node_map
+            .get(&node_id)
+            .copied()
+            .ok_or(OsmParseError::UnknownWayNode { way_id, node_id })?;
+        storage.append_node_to_way(way_key, node_key);
+    }
+    Ok(())
 }
 
 fn add_relation_members(
@@ -114,48 +120,57 @@ fn add_relation_members(
 }
 
 fn parse_objects(
-    file_reader: impl Read,
+    file_reader: impl Read + Clone,
     map_span: Span,
     keyed_mappings: KeyedMappings,
 ) -> Result<Storage, OsmParseError> {
-    let mut reader = XMLReader::new(file_reader);
     let mut storage = Storage::new(
         map_span,
         keyed_mappings.tag_mapping,
         keyed_mappings.relation_role_mapping,
     );
 
+    // First, insert objects without nodes in ways / members in relations
+    let mut reader = XMLReader::new(file_reader.clone());
     let mut node_map = HashMap::new();
-    for node in reader.nodes() {
-        let node_key = parse_node(&node, &mut storage)?;
-        let insert_result = node_map.insert(node.id(), node_key);
-        if insert_result.is_some() {
-            return Err(OsmParseError::DuplicateNodeId(node.id()));
-        }
-    }
-
     let mut way_map = HashMap::new();
-    for way in reader.ways() {
-        let way_key = parse_way(&way, &mut storage, &node_map)?;
-        let insert_result = way_map.insert(way.id(), way_key);
-        if insert_result.is_some() {
-            return Err(OsmParseError::DuplicateWayId(way.id()));
+    let mut relation_map = HashMap::new();
+    for object in reader.objects() {
+        match object {
+            StringOSMObj::Node(node) => {
+                let node_key = insert_node(&node, &mut storage)?;
+                let insert_result = node_map.insert(node.id(), node_key);
+                if insert_result.is_some() {
+                    return Err(OsmParseError::DuplicateNodeId(node.id()));
+                }
+            }
+            StringOSMObj::Way(way) => {
+                let way_key = insert_way(&way, &mut storage)?;
+                let insert_result = way_map.insert(way.id(), way_key);
+                if insert_result.is_some() {
+                    return Err(OsmParseError::DuplicateWayId(way.id()));
+                }
+            }
+            StringOSMObj::Relation(relation) => {
+                let relation_key = insert_relation(&relation, &mut storage)?;
+                let insert_result = relation_map.insert(relation.id(), relation_key);
+                if insert_result.is_some() {
+                    return Err(OsmParseError::DuplicateRelationId(relation.id()));
+                }
+            }
         }
     }
 
-    // For relations, we first insert them without members and then add members afterwards.
-    // This is to resolve potential forward- and self-references.
-    let mut relation_map = HashMap::new();
-    let relations = reader.relations().collect::<Vec<_>>();
-    for relation in &relations {
-        let relation_key = parse_relation_without_members(relation, &mut storage)?;
-        let insert_result = relation_map.insert(relation.id(), relation_key);
-        if insert_result.is_some() {
-            return Err(OsmParseError::DuplicateRelationId(relation.id()));
+    // Then, iterate again and add nodes to ways and members to relations
+    let mut reader = XMLReader::new(file_reader);
+    for object in reader.objects() {
+        match object {
+            StringOSMObj::Node(_) => {}
+            StringOSMObj::Way(way) => add_way_nodes(&way, &mut storage, &node_map, &way_map)?,
+            StringOSMObj::Relation(relation) => {
+                add_relation_members(&relation, &mut storage, &node_map, &way_map, &relation_map)?
+            }
         }
-    }
-    for relation in &relations {
-        add_relation_members(relation, &mut storage, &node_map, &way_map, &relation_map)?;
     }
 
     Ok(storage)
@@ -167,13 +182,9 @@ pub fn parse_osm_xml_file(
     keyed_mappings: KeyedMappings,
 ) -> Result<Storage, OsmParseError> {
     let file_reader = File::open(path).map_err(OsmParseError::File)?;
-    parse_objects(file_reader, map_span, keyed_mappings)
+    parse_objects(&file_reader, map_span, keyed_mappings)
 }
 
-// TODO:
-// .nodes() on OSMReader iterates through all objects, keeping only nodes and discarding others.
-// Fix by iterating through all objects, inserting them (with tags), then iterating again and
-// adding nodes to ways and members to relations.
 #[cfg(test)]
 mod tests {
     use map_data::{KeyedMapping, RelationRoleKey, TagKey};
@@ -193,7 +204,8 @@ mod tests {
         let name_tag = tag_mapping.get_or_insert("name");
         let network_tag = tag_mapping.get_or_insert("network");
         tag_mapping.get_or_insert("unused");
-        let relation_role_mapping = KeyedMapping::<RelationRoleKey>::new();
+        let mut relation_role_mapping = KeyedMapping::<RelationRoleKey>::new();
+        let some_role_key = relation_role_mapping.get_or_insert("some_role");
         let keyed_mappings = KeyedMappings {
             tag_mapping,
             relation_role_mapping,
@@ -208,10 +220,46 @@ mod tests {
             .unwrap()
             .1;
         assert_eq!(traffic_sign.get_tag(name_tag), Some("Neu Broderstorf"));
+        let node0_key = nodes
+            .iter()
+            .find(|n| n.1.osm_id() == Some(298884269))
+            .unwrap()
+            .0;
+        let node1_key = nodes
+            .iter()
+            .find(|n| n.1.osm_id() == Some(261728686))
+            .unwrap()
+            .0;
 
         let ways = storage.iter_ways().collect::<Vec<_>>();
         assert_eq!(ways.len(), 1);
-        let way = ways[0].1;
-        assert_eq!(way.nodes().len(), 3);
+        let (way_key, way) = ways[0];
+        assert_eq!(way.nodes().len(), 2);
+        assert_eq!(way.nodes()[0], node0_key);
+        assert_eq!(way.nodes()[1], node1_key);
+        assert_eq!(way.tags().len(), 2);
+        assert_eq!(way.get_tag(TagKey::HIGHWAY_KEY), Some("unclassified"));
+        assert_eq!(way.get_tag(name_tag), Some("Pastower Straße"));
+
+        let relations = storage.iter_relations().collect::<Vec<_>>();
+        assert_eq!(relations.len(), 1);
+        let (relation_key, relation) = relations[0];
+        assert_eq!(relation.members().len(), 3);
+        assert_eq!(
+            relation.members()[0],
+            RelationMember::new(way_key, Some(some_role_key))
+        );
+        assert_eq!(
+            relation.members()[1],
+            RelationMember::new(relation_key, None)
+        );
+        assert_eq!(
+            relation.members()[2],
+            RelationMember::new(node0_key, Some(RelationRoleKey::EMPTY_ROLE_KEY))
+        );
+        assert_eq!(relation.tags().len(), 3);
+        assert_eq!(relation.get_tag(name_tag), Some("Küstenbus Linie 123"));
+        assert_eq!(relation.get_tag(network_tag), Some("VVW"));
+        assert_eq!(relation.get_tag(TagKey::TYPE_KEY), Some("route"));
     }
 }
