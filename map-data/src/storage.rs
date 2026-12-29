@@ -1,6 +1,7 @@
 use std::ops::{Index, IndexMut};
 
 use slotmap::SlotMap;
+use thiserror::Error;
 
 use crate::{
     keyed_mapping::KeyedMapping,
@@ -263,10 +264,13 @@ impl IndexMut<ObjectKey> for Storage {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
 pub enum ObjectDeleteError {
+    #[error("requested object is not present in storage")]
     NotPresent,
+    #[error("requested object is a node of a way")]
     ContainedInWay,
+    #[error("requested object is a member of a relation")]
     ContainedInRelation,
 }
 

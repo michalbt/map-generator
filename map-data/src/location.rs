@@ -1,6 +1,7 @@
 use std::ops::{Add, Mul, Neg, Sub};
 
 use proj::ProjError;
+use thiserror::Error;
 
 use crate::span::Span;
 
@@ -71,25 +72,18 @@ impl Location {
         geodetic_location: GeodeticLocation,
         map_span: &Span,
     ) -> Result<Self, LocationProjectionError> {
-        map_span
+        let (x, y) = map_span
             .projection
-            .project(geodetic_location.as_lon_lat_radians(), false)
-            .map(|(x, y)| Location { x, y })
-            .map_err(LocationProjectionError::Projection)
+            .project(geodetic_location.as_lon_lat_radians(), false)?;
+        Ok(Location { x, y })
     }
 
     pub fn to_geodetic(
         self,
         map_span: &Span,
     ) -> Result<GeodeticLocation, LocationInverseProjectionError> {
-        map_span
-            .projection
-            .project((self.x, self.y), true)
-            .map_err(LocationInverseProjectionError::Projection)
-            .and_then(|(lon, lat)| {
-                GeodeticLocation::from_lon_lat_radians((lon, lat))
-                    .map_err(LocationInverseProjectionError::GeodeticLocationCreation)
-            })
+        let (lon, lat) = map_span.projection.project((self.x, self.y), true)?;
+        Ok(GeodeticLocation::from_lon_lat_radians((lon, lat))?)
     }
 }
 
@@ -168,21 +162,26 @@ impl Mul<f64> for LocationOffset {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Error)]
 pub enum GeodeticLocationCreateError {
+    #[error("latitude outside range: {0}")]
     LatitudeOutsideRange(f64),
+    #[error("longitude outside range: {0}")]
     LongitudeOutsideRange(f64),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum LocationProjectionError {
-    Projection(ProjError),
+    #[error("coordinate projection failed: {0}")]
+    Projection(#[from] ProjError),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum LocationInverseProjectionError {
-    Projection(ProjError),
-    GeodeticLocationCreation(GeodeticLocationCreateError),
+    #[error("inverse coordinate projection failed: {0}")]
+    Projection(#[from] ProjError),
+    #[error("could not construct geodetic location from inverse-projected coordinates: {0}")]
+    GeodeticLocationCreation(#[from] GeodeticLocationCreateError),
 }
 
 #[cfg(test)]

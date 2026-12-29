@@ -181,7 +181,7 @@ pub fn parse_osm_xml_file(
     map_span: Span,
     keyed_mappings: KeyedMappings,
 ) -> Result<Storage, OsmParseError> {
-    let file_reader = File::open(path).map_err(OsmParseError::File)?;
+    let file_reader = File::open(path)?;
     parse_objects(&file_reader, map_span, keyed_mappings)
 }
 

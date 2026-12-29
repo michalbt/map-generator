@@ -7,3 +7,4 @@ edition = "2024"
 derive_more = { version = "2.1.1", features = ["from"] }
 proj = "0.31.0"
 slotmap = "1.1.1"
+thiserror = "2.0.27"

@@ -1,4 +1,5 @@
 use proj::{Proj, ProjCreateError, ProjError};
+use thiserror::Error;
 
 use crate::location::GeodeticLocation;
 
@@ -22,14 +23,9 @@ impl Span {
         {
             return Err(SpanCreationError::MismatchedCorners);
         }
-        let projection =
-            Proj::new(projection_string).map_err(SpanCreationError::ProjectionCreation)?;
-        let (x_low, y_low) = projection
-            .project(southwest_corner.as_lon_lat_radians(), false)
-            .map_err(SpanCreationError::Projection)?;
-        let (x_high, y_high) = projection
-            .project(northeast_corner.as_lon_lat_radians(), false)
-            .map_err(SpanCreationError::Projection)?;
+        let projection = Proj::new(projection_string)?;
+        let (x_low, y_low) = projection.project(southwest_corner.as_lon_lat_radians(), false)?;
+        let (x_high, y_high) = projection.project(northeast_corner.as_lon_lat_radians(), false)?;
         Ok(Self {
             x_low,
             x_high,
@@ -40,10 +36,13 @@ impl Span {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Error)]
 pub enum SpanCreationError {
-    ProjectionCreation(ProjCreateError),
-    Projection(ProjError),
+    #[error("could not construct projection from projection string: {0}")]
+    ProjectionCreation(#[from] ProjCreateError),
+    #[error("projection of corners failed: {0}")]
+    Projection(#[from] ProjError),
+    #[error("mismatched corners in span constructor")]
     MismatchedCorners,
 }
 
