@@ -1,8 +1,13 @@
 use nom::{IResult, Parser};
+use nom_locate::LocatedSpan;
 
 use crate::error::{MapCssError, MapCssErrorKind};
 
-pub(crate) type Input<'a> = &'a str;
+pub(crate) type Input<'a> = LocatedSpan<&'a str>;
+
+pub(crate) fn input_to_string(input: Input<'_>) -> &str {
+    input.fragment()
+}
 
 pub(crate) type MapCssResult<'a, O> = IResult<Input<'a>, O, MapCssError<Input<'a>>>;
 

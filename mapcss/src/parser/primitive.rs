@@ -14,14 +14,14 @@ use nom::{
 use crate::{
     error::MapCssErrorKind,
     parser::{
-        parse::{Input, MapCssResult, WithError},
+        parse::{Input, MapCssResult, WithError, input_to_string},
         whitespace::whitespace0,
     },
 };
 
 fn double_quoted_string_component(input: Input<'_>) -> MapCssResult<'_, &str> {
     alt((
-        is_not("\"\\"),
+        is_not("\"\\").map(input_to_string),
         value("\"", tag("\\\"")),
         value("\\", tag("\\\\")),
     ))
@@ -30,7 +30,7 @@ fn double_quoted_string_component(input: Input<'_>) -> MapCssResult<'_, &str> {
 
 fn single_quoted_string_component(input: Input<'_>) -> MapCssResult<'_, &str> {
     alt((
-        is_not("'\\"),
+        is_not("'\\").map(input_to_string),
         value("'", tag("\\'")),
         value("\\", tag("\\\\")),
     ))
@@ -59,6 +59,7 @@ pub(crate) fn ident(input: Input<'_>) -> MapCssResult<'_, &str> {
         alt((alpha1, tag("_"), tag("-"))),
         many0_count(alt((alphanumeric1, tag("_"), tag("-")))),
     ))
+    .map(input_to_string)
     .parse(input)
 }
 
@@ -68,8 +69,8 @@ pub(crate) fn string_or_ident(input: Input) -> MapCssResult<String> {
 
 fn regex_component(input: Input<'_>) -> MapCssResult<'_, &str> {
     alt((
-        is_not("/\\"),          // anything other than \ or / translates to itself
-        value("/", tag("\\/")), // \/ translates to /
+        is_not("/\\").map(input_to_string), // anything other than \ or / translates to itself
+        value("/", tag("\\/")),             // \/ translates to /
         value("\\", (tag("\\"), peek(none_of("/")))), // \ followed by anything other than / translates to itself
     ))
     .parse(input)
@@ -94,7 +95,9 @@ pub(crate) fn integer(input: Input) -> MapCssResult<i32> {
     // inputs like "12.3" getting parsed as 12 with ".3" as remaining input
     recognize(float)
         .and_then(all_consuming(
-            recognize((opt(char('-')), digit1)).map_res(i32::from_str),
+            recognize((opt(char('-')), digit1))
+                .map(input_to_string)
+                .map_res(i32::from_str),
         ))
         .parse(input)
 }

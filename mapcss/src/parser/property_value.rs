@@ -4,17 +4,15 @@ use nom::{
     branch::alt,
     bytes::complete::tag_no_case,
     character::complete::{char, hex_digit1},
-    combinator::{cut, fail, map_parser, value, verify},
+    combinator::{cut, fail, map_parser, recognize, value, verify},
     sequence::{preceded, terminated},
 };
 
 use crate::{
-    error::{
-        MapCssErrorKind, {InvalidHashColorError, InvalidNamedColorError},
-    },
+    error::{InvalidHashColorError, InvalidNamedColorError, MapCssErrorKind},
     parser::{
         combinator::{comma_separated1, function_call},
-        parse::{MapCssParser, Parse, WithError},
+        parse::{MapCssParser, Parse, WithError, input_to_string},
         primitive::{comma, float, ident, integer, string},
     },
     types::property_value::{
@@ -61,8 +59,13 @@ fn convert_hex_hash_color(hex_color: &str) -> Result<Color, InvalidHashColorErro
 }
 
 fn hex_hash_color<'a>() -> impl MapCssParser<'a, Color> {
-    preceded(char('#'), cut(hex_digit1.map_res(convert_hex_hash_color)))
-        .with_error(MapCssErrorKind::InvalidHashColor)
+    preceded(
+        char('#'),
+        cut(hex_digit1
+            .map(input_to_string)
+            .map_res(convert_hex_hash_color)),
+    )
+    .with_error(MapCssErrorKind::InvalidHashColor)
 }
 
 fn unit_float<'a>(
@@ -130,7 +133,7 @@ fn convert_named_color(maybe_named_color: &str) -> Result<Color, InvalidNamedCol
 
 fn named_color<'a>() -> impl MapCssParser<'a, Color> {
     // This uses ident twice but I found no other way with this cut
-    map_parser(ident, cut(ident.map_res(convert_named_color)))
+    map_parser(recognize(ident), cut(ident.map_res(convert_named_color)))
         .with_error(MapCssErrorKind::InvalidNamedColor)
 }
 

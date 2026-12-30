@@ -1,18 +1,18 @@
 use std::{assert_matches, fmt::Debug};
 
 use nom::Finish;
+use nom_locate::LocatedSpan;
 
 use crate::{
     error::{MapCssError, MapCssErrorKind},
-    parser::{MapCssParser, parse::Input},
+    parser::{
+        MapCssParser,
+        parse::{Input, input_to_string},
+    },
 };
 
 fn prepare_input(raw_input: &str) -> Input<'_> {
-    raw_input
-}
-
-fn empty_input() -> Input<'static> {
-    ""
+    LocatedSpan::new(raw_input)
 }
 
 pub(crate) fn expect_ok<'a, O: Debug + PartialEq>(
@@ -21,7 +21,10 @@ pub(crate) fn expect_ok<'a, O: Debug + PartialEq>(
     expected_value: O,
 ) {
     let result = parser.parse(prepare_input(input));
-    assert_eq!(result, Ok((empty_input(), expected_value)));
+    assert_matches!(
+        result,
+        Ok((input, value)) if input_to_string(input) == "" && value == expected_value
+    );
 }
 
 pub(crate) fn expect_error<'a, O: Debug + PartialEq>(
@@ -59,5 +62,5 @@ pub(crate) fn expect_remaining<'a, O: Debug + PartialEq>(
     expected_remaining_input: &'a str,
 ) {
     let result = parser.parse(prepare_input(input));
-    assert_matches!(result, Ok((input, _)) if input == expected_remaining_input);
+    assert_matches!(result, Ok((input, _)) if input_to_string(input) == expected_remaining_input);
 }

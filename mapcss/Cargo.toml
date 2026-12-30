@@ -7,5 +7,6 @@ edition = "2024"
 cssparser = "0.37.0"
 map-data = { version = "0.1.0", path = "../map-data" }
 nom = "8.0.0"
+nom_locate = "5.0.0"
 regex = "1.13.1"
 thiserror = "2.0.27"
